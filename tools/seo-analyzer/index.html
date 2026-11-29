@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,follow">
+  <meta name="analyzer-endpoint" content="">
+  <title>SEO &amp; Competitor Analyzer | OS SEO</title>
+  <link rel="icon" href="/images/os-seo-logo-mark.png">
+  <link rel="stylesheet" href="./style.css">
+  <script defer src="./app.js"></script>
+</head>
+<body>
+  <header><div class="shell"><a class="brand" href="/" aria-label="OS SEO home"><img src="/images/os-seo-logo-mark.png" width="34" height="34" alt=""> OS SEO</a><a href="/">Back to OS SEO</a></div></header>
+  <main class="shell">
+    <h1>SEO &amp; Competitor Analyzer</h1>
+    <p class="intro">Find the pages competing for your keyword and compare what they cover.</p>
+    <form id="analyzer">
+      <label>Target keyword<input name="keyword" placeholder="roof repairs" minlength="2" maxlength="120" required></label>
+      <label>Your page <span>(optional)</span><input type="url" name="site" placeholder="https://example.com/roof-repairs/" maxlength="2048"></label>
+      <label>Market<select name="market"><option value="au">Australia</option><option value="ca">Canada</option><option value="gb">United Kingdom</option><option value="us">United States</option></select></label>
+      <label>City <span>(optional)</span><input name="city" placeholder="Sydney" maxlength="60"></label>
+      <label>Device<select name="device"><option value="mobile">Mobile</option><option value="desktop">Desktop</option></select></label>
+      <label>Search checks<select name="checks"><option value="1">One search</option><option value="3">Three searches</option></select></label>
+      <button type="submit">Analyze</button>
+    </form>
+    <p id="status" role="status" aria-live="polite"></p>
+    <div id="report" hidden></div>
+  </main>
+</body>
+</html>
