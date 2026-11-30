@@ -82,6 +82,20 @@ function render(data) {
     element("p", "No supporting phrases were extracted from readable pages.", topics);
   }
 
+  const entities = section("Entities from competitor pages");
+  if (data.entities?.length) {
+    const list = element("ul", undefined, entities);
+    for (const entity of data.entities) {
+      const item = element("li", `${entity.name} · ${entity.type} — `, list);
+      entity.sources.forEach((url, i) => {
+        if (i) item.append(", ");
+        link(item, new URL(url).hostname, url);
+      });
+    }
+  } else {
+    element("p", "No named entities were found in the structured data of the pages we could read.", entities);
+  }
+
   if (data.own) {
     const own = section("Your page audit");
     link(own, data.own.url, data.own.url);
