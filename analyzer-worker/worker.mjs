@@ -23,8 +23,8 @@ function cleanText(value) {
 }
 
 function resultKind(text) {
-  if (/\b(how to|what is|guide to|tips for|everything you need|step.by.step)\b/i.test(text)) return "article";
-  if (/\b(our services|free quote|get a quote|call us|book now|specialists?|contractors?|near me)\b/i.test(text)) return "service";
+  if (/\b(how to|what is|guide to|tips for|everything you need|step.by.step)\b|كيف |طريقة |دليل |نصائح/i.test(text)) return "article";
+  if (/\b(our services|free quote|get a quote|call us|book now|specialists?|contractors?|near me)\b|خدمات |احجز|طلب عرض سعر|اتصل بنا/i.test(text)) return "service";
   return "unknown";
 }
 
@@ -386,7 +386,7 @@ export class SearchQuota {
       const state = await tx.get("quota") || {};
       const usage = state.month === month ? state.usage : 0;
       const clients = state.hour === hour ? state.clients : {};
-      if (usage + checks > 240 || (clients[client] || 0) + checks > 3) return null;
+      if (usage + checks > 240 || (clients[client] || 0) + checks > 6) return null;
       const drafts = state.day === day ? (state.drafts || 0) : 0;
       const draftAllowed = Boolean(draft && drafts < 4);
       clients[client] = (clients[client] || 0) + checks;
