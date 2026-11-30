@@ -49,7 +49,7 @@ function render(data) {
     const table = element("table", undefined, wrap);
     element("caption", `Positions from the first 10 organic results per check. — means the page was not observed.`, table);
     const header = element("tr", undefined, element("thead", undefined, table));
-    for (const label of ["Page", ...Array.from({length: data.checks}, (_, i) => `Check ${i + 1}`), "Page evidence"]) {
+    for (const label of ["Page", ...Array.from({length: data.checks}, (_, i) => `Check ${i + 1}`), "Page type", "Page evidence"]) {
       element("th", label, header).scope = "col";
     }
     const body = element("tbody", undefined, table);
@@ -57,6 +57,7 @@ function render(data) {
       const tr = element("tr", undefined, body);
       link(element("td", undefined, tr), row.title, row.url);
       for (const rank of row.ranks) element("td", rank ?? "—", tr);
+      element("td", row.kind === "article" ? "Article" : row.kind === "service" ? "Service page" : "Unclassified", tr);
       const page = data.pages[index];
       element("td", page.error || page.h1[0] || page.title || "No title or heading captured.", tr);
     }
@@ -96,6 +97,40 @@ function render(data) {
     element("p", "No named entities were found in the structured data of the pages we could read.", entities);
   }
 
+  const gaps = section("Content opportunities by competitor");
+  element("p", data.own && !data.own.error
+    ? "These phrases were found in competitor headings and did not appear in the headings we read on your page."
+    : "Use these heading phrases to plan a new page. Add an existing page URL for a direct comparison.", gaps);
+  for (const item of data.gaps || []) {
+    const block = element("div", undefined, gaps);
+    link(element("p", undefined, block), new URL(item.url).hostname, item.url);
+    showList(block, item.opportunities.map(x => `${x.term} · ${x.pagesCovering} analyzed page(s)`),
+      "No distinct heading phrases were found.");
+  }
+  if (data.draft) {
+    const draft = section("Editable first draft");
+    if (data.draft.error) element("p", data.draft.error, draft);
+    else {
+      element("p", `${data.draft.format === "article" ? "Article" : "Service page"} · ${data.draft.locale}. Review the draft and add your verified experience before publishing.`, draft);
+      const editor = element("textarea", undefined, draft);
+      editor.value = data.draft.text;
+      editor.rows = 16;
+      editor.dir = "auto";
+      editor.setAttribute("aria-label", "Editable content draft");
+      const copy = element("button", "Copy draft", draft);
+      copy.type = "button";
+      copy.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(editor.value);
+          copy.textContent = "Copied";
+        } catch {
+          editor.focus();
+          editor.select();
+        }
+      });
+    }
+  }
+
   if (data.own) {
     const own = section("Your page audit");
     link(own, data.own.url, data.own.url);
@@ -109,7 +144,7 @@ function render(data) {
       `Robots directives: ${data.own.robots.trim() || "None detected"}`
     ], "");
   }
-  showList(section("Action plan"), data.actions, "No action items generated.", "ol");
+  if (data.actions.length) showList(section("Action plan"), data.actions, "", "ol");
   report.hidden = false;
 }
 
@@ -126,12 +161,12 @@ form.addEventListener("submit", async event => {
   values.checks = Number(values.checks);
   button.disabled = true;
   statusLine.removeAttribute("data-error");
-  statusLine.textContent = "Checking Google results and reading competitor pages…";
+  statusLine.textContent = values.draft ? "Checking results, comparing pages and writing your draft…" : "Checking Google results and reading competitor pages…";
   report.hidden = true;
   try {
     const response = await fetch(endpoint, {
       method: "POST", headers: {"content-type": "application/json"},
-      body: JSON.stringify(values), signal: AbortSignal.timeout(45000)
+      body: JSON.stringify(values), signal: AbortSignal.timeout(values.draft ? 90000 : 45000)
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "The report could not be generated.");
