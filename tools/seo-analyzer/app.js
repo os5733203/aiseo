@@ -68,11 +68,11 @@ async function runAnalysis() {
     market: markets[$("#mk").value], city: $("#ct").value.trim(), region: $("#region").value.trim(),
     suburb: $("#suburb").value.trim(), device: $("#dv").value.toLowerCase(),
     checks: Number($("#ck").value), keywordGap: $("#check-gaps").checked
-  }, 65000);
+  }, 100000);
   const questions = report.paa || (report.questions || []).map(question => ({question}));
   return {
     comp: (report.competitors || []).map(c => [c.title, domainOf(c.url), c.ranks, c.url]),
-    paa: questions.map(q => [q.question, questionCategory(q.question), q.answer || "", q.source || "", q.sourceTitle || "Source"]),
+    paa: questions.map(q => [q.question, questionCategory(q.question), q.answer || "", q.source || "", q.sourceTitle || "Source", q.answerKind || ""]),
     terms: (report.supporting || []).map(t => [t.term, t.sources.map(domainOf), t.sources]),
     plan: (report.actions || []).map(action => {
       const split = action.indexOf(". ");
@@ -138,7 +138,7 @@ function render(data) {
 }
 
 function questionText(q) {
-  return [q[0], q[2], q[3]].filter(Boolean).join("\n");
+  return [q[0], q[2] ? `${q[5] === "suggested" ? "Suggested answer" : "Google excerpt"}: ${q[2]}` : "", q[3]].filter(Boolean).join("\n");
 }
 
 function renderQuestions(questions) {
@@ -147,7 +147,7 @@ function renderQuestions(questions) {
     '<button id="cq" style="margin-left:auto">Copy all</button>';
   const show = category => {
     $("#ql").innerHTML = questions.map((q, i) => category === "All" || q[1] === category
-      ? `<div class="q"><details><summary>${safe(q[0])}<em>${safe(q[1])}</em></summary><p>${safe(q[2] || "Google did not return an answer snippet for this question.")}</p>${q[3] ? anchor(q[3], q[4] || "Source") : ""}</details><button data-q="${i}">Copy</button></div>`
+      ? `<div class="q"><details><summary>${safe(q[0])}<em>${safe(q[1])}</em></summary><p>${q[2] ? `<strong>${q[5] === "suggested" ? "Suggested answer" : "Google excerpt"}</strong> ` : ""}${safe(q[2] || "No supported answer was available for this question.")}</p>${q[3] ? anchor(q[3], q[4] || "Source") : ""}</details><button data-q="${i}">Copy</button></div>`
       : "").join("") || '<p class="sub">No questions were returned for this search.</p>';
     $("#ql").querySelectorAll("[data-q]").forEach(button => button.onclick = () => copy(questionText(questions[Number(button.dataset.q)]), "Question copied"));
   };
