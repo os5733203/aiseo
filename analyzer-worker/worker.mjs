@@ -192,6 +192,10 @@ function compare(input, searches, pages, own, ranks, ownRanks) {
   };
 }
 
+function clientWindow() {
+  return String(Math.floor(Date.now() / (30 * 60 * 1000)));
+}
+
 async function analyze(input, env) {
   const searches = await Promise.all(Array.from({length: input.checks}, () => google(input, env.SERPAPI_KEY)));
   const grouped = new Map();
@@ -238,13 +242,13 @@ export class SearchQuota {
 
   async fetch(request) {
     const {checks, client} = await request.json();
-    const hour = new Date().toISOString().slice(0, 13);
-    const month = hour.slice(0, 7);
+    const hour = clientWindow();
+    const month = new Date().toISOString().slice(0, 7);
     const allowed = await this.state.storage.transaction(async tx => {
       const state = await tx.get("quota") || {};
       const usage = state.month === month ? state.usage : 0;
       const clients = state.hour === hour ? state.clients : {};
-      if (usage + checks > 240 || (clients[client] || 0) + checks > 6) return false;
+      if (usage + checks > 240 || (clients[client] || 0) + checks > 3) return false;
       clients[client] = (clients[client] || 0) + checks;
       await tx.put("quota", {month, hour, usage: usage + checks, clients});
       return true;
@@ -292,7 +296,7 @@ export default {
     let stage = "quota";
     try {
       const client = request.headers.get("cf-connecting-ip") || "unknown";
-      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(new Date().toISOString().slice(0, 13) + client));
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(clientWindow() + client));
       const clientId = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("");
       const gate = await env.QUOTA.get(env.QUOTA.idFromName("analyzer")).fetch("https://quota.internal/reserve", {
         method: "POST", body: JSON.stringify({checks: input.checks, client: clientId})
