@@ -123,3 +123,71 @@ html[lang="ar"] .os-tools-hero h1 { max-width: 16ch; line-height: 1.26; letter-s
   .os-tool-strip-track { width: auto; animation: none; }
   .os-tool-strip-group { flex-wrap: wrap; width: 100%; }
 }
+
+/* Ambient movement stays behind the homepage content. */
+.os-tools-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  color: #f4f7fc;
+  background: linear-gradient(155deg, #0a1420 0%, #0e1d30 100%);
+}
+.os-tools-hero::before, .os-tools-hero::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  pointer-events: none;
+}
+.os-tools-hero::before {
+  inset: 0;
+  background: radial-gradient(circle, #dae9fb 1px, transparent 1.65px) 0 0 / 30px 30px;
+  opacity: .13;
+  mask-image: radial-gradient(ellipse at 63% 52%, #000 10%, transparent 78%);
+}
+.os-tools-hero::after {
+  inset: -18%;
+  background:
+    radial-gradient(ellipse at 72% 34%, #c78e352c 0%, transparent 35%),
+    radial-gradient(ellipse at 38% 67%, #285e9a64 0%, transparent 47%);
+  animation: os-hero-ambient 18s ease-in-out infinite alternate;
+}
+.os-tools-hero .os-tools-layout { position: relative; }
+.os-tools-hero .os-tools-layout::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset-inline-end: -9%;
+  inset-block-start: 9%;
+  width: min(58vw, 690px);
+  aspect-ratio: 1;
+  background: url("/images/os-seo-logo-mark.png") center / contain no-repeat;
+  opacity: .13;
+  pointer-events: none;
+}
+.os-tools-hero h1 { color: #f4f7fc; }
+.os-tools-hero .os-tools-lead { color: #c4d5eb; }
+.os-tools-hero .os-tools-actions a {
+  padding: .75rem 1rem;
+  border: 1px solid #526b8b;
+  border-radius: .55rem;
+  background: #112139;
+  color: #f4f7fc;
+  text-decoration: none;
+}
+.os-tools-hero .os-tools-actions a:first-child { color: #122238; background: #e3a94f; border-color: #e3a94f; }
+.os-tools-hero .os-tools-actions a:hover { border-color: #f1c67b; }
+.os-tools-hero .os-tools-panel {
+  background: linear-gradient(150deg, #132843, #111e32);
+  border-color: #556581;
+  box-shadow: 0 18px 48px #060e1a5c;
+}
+@keyframes os-hero-ambient {
+  from { transform: translate3d(-3%, 1%, 0) scale(1); }
+  to { transform: translate3d(4%, -3%, 0) scale(1.08); }
+}
+@media (max-width: 760px) {
+  .os-tools-hero .os-tools-layout::before { width: 86vw; inset-inline-end: -24%; inset-block-start: 13%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .os-tools-hero::after { animation: none; }
+}
