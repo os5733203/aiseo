@@ -8,7 +8,7 @@
   <title>SEO &amp; Competitor Analyzer | OS SEO</title>
   <link rel="icon" href="/images/os-seo-logo-mark.png">
   <link rel="stylesheet" href="./style.css">
-  <script defer src="./app.js"></script>
+  <script defer src="./app.js?v=content-brief"></script>
 </head>
 <body>
   <header><div class="shell"><a class="brand" href="/" aria-label="OS SEO home"><img src="/images/os-seo-logo-mark.png" width="34" height="34" alt=""> OS SEO</a><a href="/">Back to OS SEO</a></div></header>
@@ -22,6 +22,9 @@
       <label>City <span>(optional)</span><input name="city" placeholder="Sydney" maxlength="60"></label>
       <label>Device<select name="device"><option value="mobile">Mobile</option><option value="desktop">Desktop</option></select></label>
       <label>Search checks<select name="checks"><option value="1">One search</option><option value="3">Three searches</option></select></label>
+      <label>Write a draft<select name="draft"><option value="">Analysis only</option><option value="article">Article</option><option value="service">Service page</option></select></label>
+      <label>Draft language<select name="locale"><option value="">Match market</option><option value="en-AU">Australian English</option><option value="en-CA">Canadian English</option><option value="en-GB">British English</option><option value="en-US">American English</option><option value="ar">Arabic</option></select></label>
+      <label class="facts">Business facts <span>(optional, for the draft)</span><input name="facts" maxlength="600" placeholder="Services you offer, areas you cover, and details you can verify"></label>
       <button type="submit">Analyze</button>
     </form>
     <p id="status" role="status" aria-live="polite"></p>
