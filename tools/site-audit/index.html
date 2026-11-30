@@ -29,6 +29,7 @@ h2{font-size:clamp(1.4rem,4vw,2rem);line-height:1.2}
 .button{display:inline-block;border-radius:.55rem;padding:.75rem 1.1rem;background:var(--gold);color:var(--navy);font-weight:800;text-decoration:none;text-align:center}
 .button:hover{background:#f2bc69}
 @media(max-width:600px){.tool{grid-template-columns:1fr;gap:1.25rem}.button{justify-self:start}}
+.full-brand{display:inline-flex;background:white;border-radius:10px;padding:7px 11px}.full-brand img{display:block;width:clamp(112px,21vw,160px);height:auto;aspect-ratio:4.2}
 </style>
 <style>
 form{display:grid;gap:.65rem;max-width:40rem;margin-block:2rem}
@@ -52,11 +53,26 @@ summary{cursor:pointer;font-weight:700}
 table{border-collapse:collapse;width:100%;font-size:.9rem}
 th,td{padding:.7rem;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
 td{min-width:7rem;max-width:24rem;overflow-wrap:anywhere}
+
+.audit-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.75rem;margin-top:1rem}
+.audit-stat{border:1px solid #526681;border-radius:12px;background:linear-gradient(145deg,#203854,#14263e);padding:clamp(.65rem,2vw,1.2rem)}
+.audit-stat strong{display:block;font-size:clamp(1.45rem,4vw,2.3rem);color:var(--gold);line-height:1.1}
+.audit-stat span{display:block;color:#d7e2f0;font-size:.9rem;margin-top:.35rem}
+#report .tool{border-top:1px solid #526681;border-inline-start:4px solid #91b8ec;background:#162b46}
+#report .tool[data-priority="fix"]{border-inline-start-color:#eea294}
+#report .tool[data-priority="improve"]{border-inline-start-color:#e3a94f}
+.issue-summary{display:inline-flex;flex-wrap:wrap;align-items:center;gap:.5rem}
+.issue-label{border-radius:1rem;background:#2b4667;padding:.13rem .6rem;font-size:.8rem;color:#fff}
+.issue-detail{margin-top:.8rem}
+.issue-detail p{margin-top:.45rem}
+.issue-urls{margin-bottom:0;padding-inline-start:1.25rem}
+.issue-urls li{padding:.4rem 0}
+.issue-urls a{font-weight:650}
 [hidden]{display:none!important}
 </style>
 </head>
 <body>
-<header><div class="wrap"><a class="brand" href="/">OS SEO</a><a href="/tools/">All tools</a></div></header>
+<header><div class="wrap"><a class="brand full-brand" href="/"><img src="/images/os-seo-logo.png" alt="OS SEO — More visibility. More business." width="840" height="200"></a><a href="/tools/">All tools</a></div></header>
 <main class="wrap">
 <h1>Technical SEO audit</h1>
 <p class="intro">Enter a website URL to check up to 500 pages on the same host, discovered from internal links and XML sitemaps.</p>
@@ -68,6 +84,7 @@ td{min-width:7rem;max-width:24rem;overflow-wrap:anywhere}
 <p id="status" role="status"></p>
 <progress id="progress" max="500" value="0" aria-label="Audit progress" hidden></progress>
 <section id="report" hidden aria-label="Audit report">
+<div class="audit-totals" id="audit-totals" aria-label="Audit summary"></div>
 <div class="charts">
 <section aria-labelledby="http-chart"><h2 id="http-chart">HTTP responses</h2><div id="status-chart"></div></section>
 <section aria-labelledby="issue-chart-heading"><h2 id="issue-chart-heading">Findings by category</h2><div id="issue-chart"></div></section>
@@ -114,24 +131,45 @@ function findingsFor(issue, page) {
   if (page.status >= 300 && page.status < 400) return ["Redirect (" + page.status + ")", "Crawl", "Review the redirect and update internal links to the final URL where appropriate."];
   return [issue, "Crawl", "Review the response manually and make sure the URL returns accessible HTML."];
 }
+function issuePriority(issue) {
+  if (/^(Server error|Client error|Canonical URL is invalid)/.test(issue.title)) return ["fix", "Fix"];
+  if (issue.category === "Metadata" || issue.category === "Content") return ["improve", "Improve"];
+  return ["review", "Review"];
+}
 function renderIssues() {
   const panel = byId("issues");
   const filter = byId("category").value;
   panel.replaceChildren();
   let count = 0;
-  for (const issue of issueGroups.values()) {
+  const order = {fix:0, improve:1, review:2};
+  const sorted = [...issueGroups.values()].sort((a,b) =>
+    order[issuePriority(a)[0]] - order[issuePriority(b)[0]] || b.pages.length - a.pages.length);
+  for (const issue of sorted) {
     if (filter && filter !== issue.category) continue;
     count++;
     const entry = add(panel, "details", "");
     entry.className = "tool";
-    add(entry, "summary", issue.title + " · " + issue.pages.length + " affected");
-    add(entry, "p", issue.category + " · " + issue.action);
-    const urls = add(entry, "ul", "");
+    const [priority, label] = issuePriority(issue);
+    entry.dataset.priority = priority;
+    const summary = add(add(entry, "summary", ""), "span", "");
+    summary.className = "issue-summary";
+    add(summary, "span", issue.title);
+    add(summary, "span", label).className = "issue-label";
+    add(summary, "span", issue.pages.length + (issue.pages.length === 1 ? " URL" : " URLs")).className = "issue-label";
+    const details = add(entry, "div", "");
+    details.className = "issue-detail";
+    add(details, "p", issue.category + " · " + issue.action);
+    add(details, "h3", "Affected URLs");
+    const urls = add(details, "ul", "");
+    urls.className = "issue-urls";
     for (const page of issue.pages) {
       const item = add(urls, "li", "");
       const link = add(item, "a", page.url);
       link.href = page.url;
-      if (page.from) add(item, "p", "Found on " + page.from);
+      if (page.from) add(item, "p", "Discovered from " + page.from);
+      if (issue.title.includes("Canonical") && page.canonical) add(item, "p", "Canonical declared: " + page.canonical);
+      if (issue.title.startsWith("Duplicate title")) add(item, "p", "Title found: " + page.title);
+      if (issue.title.startsWith("Duplicate meta description")) add(item, "p", "Description found: " + page.description);
     }
   }
   if (!count) add(panel, "p", "No findings in the selected category for this sample.");
@@ -183,6 +221,14 @@ function renderReport(data) {
   chart(byId("status-chart"), statuses);
   chart(byId("issue-chart"), categories);
   const affected = data.pages.filter(page => page.issues.length).length;
+  const totals = byId("audit-totals");
+  totals.replaceChildren();
+  for (const [label, value] of [["URLs checked", data.pages.length], ["Issue types", issueGroups.size], ["Affected URLs", affected]]) {
+    const stat = add(totals, "div", "");
+    stat.className = "audit-stat";
+    add(stat, "strong", String(value));
+    add(stat, "span", label);
+  }
   byId("status").textContent = data.pages.length + " URLs checked · " + issueGroups.size +
     " issue types · " + affected + " affected URLs." +
     (data.moreDiscovered ? " More URLs were found beyond the crawl limit." : "");
