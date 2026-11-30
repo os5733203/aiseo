@@ -1,0 +1,16 @@
+#local-options { margin-top: 14px; }
+#local-options summary { cursor: pointer; color: #aebcd2; font-size: 13px; }
+.gap-option { display: flex; align-items: center; gap: 8px; }
+.gap-option input { width: 17px; height: 17px; accent-color: var(--gold); flex: none; }
+.q details { flex: 1; min-width: 0; }
+.q summary { cursor: pointer; }
+.q p { margin: 6px 0; color: var(--mute); }
+#research-extras details + details { margin-top: 8px; }
+#research-extras summary { cursor: pointer; }
+#research-extras table { border-collapse: collapse; min-width: 450px; }
+#research-extras td, #research-extras th { padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--line); }
+#writer input, #writer select, #writer textarea { background: var(--card); color: var(--ink); border: 1px solid var(--line); }
+#writer textarea { width: 100%; border-radius: 10px; padding: 8px 12px; font: inherit; resize: vertical; }
+#writer .btn { width: auto; padding: 0 18px; }
+#writer small, .detail-note { color: var(--mute); }
+@media print { aside, header, .ghost, .q button, #writer form, .toast { display: none !important; } .app { display: block; } .card { break-inside: avoid; } }
