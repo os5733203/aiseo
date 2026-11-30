@@ -344,16 +344,43 @@ async function relatedKeywordRanks(input, searches, selected, ownHost, key) {
   return {suggestions: related.slice(0, 8), checks, requested: true};
 }
 
+const topicEntityTypes = new Set(["Service", "Place", "City"]);
+const neutralIdentityWords = new Set("roof roofing gutter gutters guttering repair repairs construction home service services professional limited company ireland australia sydney dublin group solutions property".split(" "));
+
+function researchFilter(pages) {
+  const identities = new Set();
+  const distinctive = new Set();
+  const compact = value => value.toLowerCase().normalize("NFKC").replace(/[^\p{L}\p{N}]/gu, "");
+  for (const page of pages) {
+    const host = hostKey(page.url).split(".")[0];
+    if (host.length >= 4) identities.add(compact(host));
+    for (const {name, type} of page.entities || []) {
+      if (topicEntityTypes.has(type)) continue;
+      const full = compact(name);
+      if (full.length >= 3) identities.add(full);
+      const first = terms(name)[0];
+      if (first && first.length >= 3 && !neutralIdentityWords.has(first)) distinctive.add(first);
+    }
+  }
+  return text => {
+    const value = compact(text);
+    if (!value) return false;
+    return ![...identities].some(identity => value.includes(identity)) && !terms(text).some(word => distinctive.has(word));
+  };
+}
+
 function compare(input, searches, pages, own, ranks, ownRanks) {
+  const editorial = researchFilter(pages);
+  const headingsOf = page => [...page.h1, ...page.headings].filter(editorial);
   const topics = new Map();
   for (const page of pages.filter(page => !page.error)) {
-    for (const term of pageTopics([...page.h1, ...page.headings])) {
+    for (const term of pageTopics(headingsOf(page))) {
       const sources = topics.get(term) || [];
       sources.push(page.url);
       topics.set(term, sources);
     }
   }
-  const ownTopics = pageTopics([own?.title || "", ...(own?.h1 || []), ...(own?.headings || [])]);
+  const ownTopics = pageTopics([own?.title || "", own?.description || "", ...(own?.h1 || []), ...(own?.headings || []), ...(own?.excerpts || [])]);
   const supporting = [...topics].sort((a, b) => b[1].length - a[1].length).slice(0, 14)
     .map(([term, sources]) => ({term, sources, gap: Boolean(own && !own.error && !ownTopics.has(term))}));
   const actions = [];
@@ -362,7 +389,7 @@ function compare(input, searches, pages, own, ranks, ownRanks) {
     if (!own.title || !own.h1.length) actions.push("Add a descriptive title and a clear primary heading.");
     if (!own.description) actions.push("Add a meta description that explains what visitors will find.");
     for (const topic of supporting.filter(topic => topic.gap && topic.sources.length > 1)) {
-      actions.push(`Review whether “${topic.term}” belongs on your page. It appears in headings on ${topic.sources.length} competitors.`);
+      actions.push(`Review whether “${topic.term}” belongs on your page. It appears in headings on ${topic.sources.length} competitors. It was not observed in the text sampled on your page.`);
     }
   }
   if (!actions.length && supporting.length) {
@@ -373,7 +400,7 @@ function compare(input, searches, pages, own, ranks, ownRanks) {
   const gaps = pages.map(page => ({
     url: page.url, error: page.error,
     compared: Boolean(own && !own.error),
-    opportunities: page.error ? [] : [...pageTopics([...page.h1, ...page.headings])]
+    opportunities: page.error ? [] : [...pageTopics(headingsOf(page))]
       .filter(term => !own || own.error || !ownTopics.has(term))
       .sort((a, b) => (topics.get(b)?.length || 0) - (topics.get(a)?.length || 0))
       .slice(0, 6).map(term => ({term, pagesCovering: topics.get(term)?.length || 0}))
@@ -381,6 +408,7 @@ function compare(input, searches, pages, own, ranks, ownRanks) {
   const entities = new Map();
   for (const page of pages) {
     for (const entity of page.entities || []) {
+      if (!topicEntityTypes.has(entity.type) || !editorial(entity.name)) continue;
       const key = entity.name.toLowerCase();
       const entry = entities.get(key) || {...entity, sources: []};
       entry.sources.push(page.url);
@@ -465,24 +493,25 @@ async function analyze(input, env, clientId) {
   for (const page of report.pages) delete page.excerpts;
   if (report.own) delete report.own.excerpts;
   if (selected.length) {
+    const editorial = researchFilter(report.pages);
     const evidence = {
       keyword: input.keyword, searchQuery: report.searchQuery, market: report.market, city: report.city,
       region: report.region, suburb: report.suburb, searchLocations: report.locationUsed,
       defaultLocale: marketLocales[input.market], intent: report.intent,
       competitors: report.pages.map((page, i) => ({
-        url: page.url, type: report.competitors[i].kind, title: page.title,
-        headings: [...page.h1, ...page.headings].slice(0, 5).map(heading => heading.slice(0, 90))
+        url: page.url, type: report.competitors[i].kind,
+        headings: [...page.h1, ...page.headings].filter(editorial).slice(0, 5).map(heading => heading.slice(0, 90))
       })),
       supportingTopics: report.supporting.slice(0, 10).map(topic => topic.term),
       questions: report.paa.slice(0, 6).map(item => ({
-        question: item.question.slice(0, 160), answer: item.answer.slice(0, 230), source: item.source.slice(0, 220), answerKind: item.answerKind
+        question: item.question.slice(0, 160), answer: editorial(item.answer) ? item.answer.slice(0, 230) : "", source: item.source.slice(0, 220), answerKind: item.answerKind
       })),
       entities: report.entities.slice(0, 10).map(item => ({name: item.name.slice(0, 100), type: item.type})),
       gaps: report.gaps.map(item => ({competitor: item.url.slice(0, 220), phrases: item.opportunities.slice(0, 3).map(x => x.term)})),
-      keywordOpportunities: report.keywordGap.checks.filter(x => !x.error).map(x => ({
+      keywordOpportunities: report.keywordGap.checks.filter(x => !x.error && editorial(x.query)).map(x => ({
         query: x.query, ownRank: x.ownRank, seenCompetitors: x.competitors.filter(c => c.rank !== null).length
       })),
-      relatedQueries: report.keywordGap.suggestions.slice(0, 5)
+      relatedQueries: report.keywordGap.suggestions.filter(editorial).slice(0, 5)
     };
     report.draftSource = await issueDraftSource(evidence, env.SERPAPI_KEY);
   }
