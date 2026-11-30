@@ -121,7 +121,7 @@ async function resolvePublic(host) {
   if (!addresses.length || addresses.some(address => !publicAddress(address))) throw new Error("This page is unavailable.");
 }
 
-async function pageAudit(raw) {
+async function pageAudit(raw, crawl = false) {
   try {
     const url = publicUrl(raw);
     await resolvePublic(url.hostname);
@@ -132,7 +132,7 @@ async function pageAudit(raw) {
     });
     if (!response.ok || !/\btext\/html\b/i.test(response.headers.get("content-type") || "")) {
       await response.body?.cancel();
-      return {url: raw, error: `Page did not return HTML (HTTP ${response.status}).`};
+      return {url: raw, status: response.status, error: `Page did not return HTML (HTTP ${response.status}).`};
     }
     const page = {url: raw, title: "", h1: [], headings: [], entities: [], excerpts: [], description: "", canonical: "", robots: response.headers.get("x-robots-tag") || ""};
     const rewriter = new HTMLRewriter().on("svg,script:not([type]),style", {element(el) { el.remove(); }});
@@ -195,6 +195,14 @@ async function pageAudit(raw) {
     rewriter.on("link[rel]", {element(el) {
       if (el.getAttribute("rel").toLowerCase().split(/\s+/).includes("canonical")) page.canonical ||= (el.getAttribute("href") || "").slice(0, 500);
     }});
+    if (crawl) {
+      page.status = response.status;
+      page.links = [];
+      rewriter.on("a[href]", {element(el) {
+        const link = el.getAttribute("href");
+        if (link && link.length <= 500 && page.links.length < 200) page.links.push(link);
+      }});
+    }
     const reader = rewriter.transform(response).body.getReader();
     let bytes = 0;
     while (bytes < 750000) {
@@ -210,6 +218,102 @@ async function pageAudit(raw) {
   } catch {
     return {url: raw, error: "Could not read this public page."};
   }
+}
+
+async function crawlSite(start) {
+  const root = publicUrl(start);
+  const agent = "OSSEO-Analyzer/1.0 (+https://seowithomar.com/)";
+  await resolvePublic(root.hostname);
+  const response = await fetch(new URL("/robots.txt", root), {
+    redirect: "manual", headers: {"user-agent": agent}, signal: AbortSignal.timeout(5000)
+  });
+  if (response.status !== 404 && response.status !== 410 && !response.ok) {
+    await response.body?.cancel();
+    throw new Error("The site’s robots.txt could not be checked.");
+  }
+  const groups = [];
+  if (response.ok && /^text\/plain\b/i.test(response.headers.get("content-type") || "")) {
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let body = "";
+    let bytes = 0;
+    for (;;) {
+      const {done, value} = await reader.read();
+      if (done) break;
+      bytes += value.length;
+      if (bytes > 524288) {
+        await reader.cancel();
+        throw new Error("The site’s robots.txt is too large.");
+      }
+      body += decoder.decode(value, {stream: true});
+    }
+    let group;
+    for (const line of (body + decoder.decode()).split(/\r?\n/)) {
+      const directive = line.split("#", 1)[0].trim().match(/^(user-agent|allow|disallow)\s*:\s*(.*)$/i);
+      if (!directive) continue;
+      const [, key, value] = directive;
+      if (key.toLowerCase() === "user-agent") {
+        if (!group || group.rules.length) groups.push(group = {agents: [], rules: []});
+        group.agents.push(value.toLowerCase());
+      } else if (group && value.startsWith("/")) {
+        if (group.rules.length >= 1500 || value.length > 1000 || value.split("*").length > 5) {
+          throw new Error("The site’s robots.txt contains unsupported rules.");
+        }
+        group.rules.push({allow: key.toLowerCase() === "allow", value});
+      }
+    }
+  } else await response.body?.cancel();
+  const specific = groups.filter(group => group.agents.includes("osseo-analyzer"));
+  const rules = (specific.length ? specific : groups.filter(group => group.agents.includes("*"))).flatMap(group => group.rules);
+  function allowed(path) {
+    let match;
+    for (const rule of rules) {
+      const end = rule.value.endsWith("$");
+      const text = end ? rule.value.slice(0, -1) : rule.value;
+      const pattern = text.split("*").map(part => part.replace(/[^a-zA-Z0-9/_% -]/g, char => "\\" + char)).join(".*");
+      if (new RegExp("^" + pattern + (end ? "$" : "")).test(path) &&
+          (!match || text.length > match.length || (text.length === match.length && rule.allow))) {
+        match = {length: text.length, allow: rule.allow};
+      }
+    }
+    return !match || match.allow;
+  }
+  if (!allowed(root.pathname + root.search)) throw new Error("The starting URL is blocked by robots.txt.");
+  const queue = [{url: root.href, from: ""}];
+  const seen = new Set([root.href]);
+  const pages = [];
+  const limit = 8;
+  while (queue.length && pages.length < limit) {
+    const batch = queue.splice(0, Math.min(2, limit - pages.length));
+    const inspected = await Promise.all(batch.map(async item => ({...await pageAudit(item.url, true), from: item.from})));
+    for (const page of inspected) {
+      for (const link of page.links || []) {
+        let target;
+        try { target = publicUrl(new URL(link, page.url).href); } catch { continue; }
+        if (target.origin !== root.origin || seen.has(target.href) || target.search ||
+            /\.(?:pdf|jpe?g|png|gif|webp|svg|zip|xml|css|js|mp4)$/i.test(target.pathname) ||
+            !allowed(target.pathname) || seen.size >= 100) continue;
+        seen.add(target.href);
+        queue.push({url: target.href, from: page.url});
+      }
+      const issues = [];
+      if (page.error) issues.push(page.error);
+      else {
+        if (!page.title) issues.push("Missing title");
+        if (!page.description) issues.push("Missing meta description");
+        if (!page.h1.length) issues.push("Missing H1");
+        if (!page.canonical) issues.push("No canonical declared");
+        if (/\bnoindex\b/i.test(page.robots)) issues.push("Noindex directive");
+        if (page.partial) issues.push("HTML was only partially scanned");
+      }
+      pages.push({url: page.url, from: page.from, title: page.title || "", status: page.status || null, issues});
+    }
+  }
+  for (const page of pages) {
+    if (!page.title) continue;
+    if (pages.some(other => other !== page && other.title.toLowerCase() === page.title.toLowerCase())) page.issues.push("Duplicate title in sampled pages");
+  }
+  return {pages, limit, moreDiscovered: queue.length > 0};
 }
 
 function searchQuery(input) {
@@ -742,7 +846,7 @@ export default {
     if (origins.has(origin)) headers["access-control-allow-origin"] = origin;
     const json = (body, status = 200) => Response.json(body, {status, headers});
     const path = new URL(request.url).pathname;
-    if (!["/analyze", "/draft", "/ai-mode"].includes(path)) return json({error: "Not found."}, 404);
+    if (!["/analyze", "/draft", "/ai-mode", "/site-audit"].includes(path)) return json({error: "Not found."}, 404);
     if (!origins.has(origin)) return json({error: "Open the analyzer on OS SEO."}, 403);
     if (request.method === "OPTIONS") return new Response(null, {status: 204, headers: {
       ...headers, "access-control-allow-methods": "POST", "access-control-allow-headers": "content-type"
@@ -771,6 +875,11 @@ export default {
       const values = JSON.parse(body + decoder.decode());
       if (path === "/analyze") input = inputOf(values);
       else if (path === "/ai-mode") input = aiModeInput(values);
+      else if (path === "/site-audit") {
+        const url = typeof values?.url === "string" ? values.url.trim() : "";
+        if (!url || url.length > 500) throw new Error();
+        input = {url: publicUrl(/^https:\/\//i.test(url) ? url : "https://" + url).href};
+      }
       else {
         research = await openDraftSource(values.source, env.SERPAPI_KEY);
         if (!["article", "service"].includes(values.draft) || !Number.isInteger(values.words) || values.words < 200 || values.words > 2000) throw new Error();
@@ -781,7 +890,7 @@ export default {
         };
       }
     } catch {
-      return json({error: path === "/draft" ? "Run a fresh analysis and choose 200 to 2,000 words." : path === "/ai-mode" ? "Check the question, brand, domain and country." : "Check the keyword, market, device and public HTTPS page URL."}, 400);
+      return json({error: path === "/draft" ? "Run a fresh analysis and choose 200 to 2,000 words." : path === "/ai-mode" ? "Check the question, brand, domain and country." : path === "/site-audit" ? "Enter a public HTTPS website URL." : "Check the keyword, market, device and public HTTPS page URL."}, 400);
     }
 
     let stage = "quota";
@@ -797,7 +906,7 @@ export default {
         const signature = await crypto.subtle.sign("HMAC", await draftKey(env.SERPAPI_KEY),
           new TextEncoder().encode("visitor:" + visitorCalendar.format(new Date()) + ":" + ip));
         const visitorId = encode64(new Uint8Array(signature));
-        visitor = path === "/ai-mode" ? "ai-mode:" + visitorId : visitorId;
+        visitor = path === "/ai-mode" ? "ai-mode:" + visitorId : path === "/site-audit" ? "site-audit:" + visitorId : visitorId;
       }
       const gate = await useQuota("reserve", {
         checks: path === "/ai-mode" ? 1 : (input.checks || 0) + (input.keywordGap ? 2 : 0), visitor,
@@ -807,7 +916,7 @@ export default {
       if (code === "DAILY_ANALYSIS_LIMIT") return json({
         code, error: path === "/ai-mode"
           ? "You’ve used your " + aiModeDailyLimit + " AI Mode checks for today."
-          : "You’ve used your two free analyses for today."
+          : path === "/site-audit" ? "You’ve used your two free site audits for today." : "You’ve used your two free analyses for today."
       }, 429);
       if (!gate.ok) return json({error: "The free search allowance has been reached. Try again later."}, gate.status === 429 ? 429 : 502);
       stage = "analysis";
@@ -818,6 +927,15 @@ export default {
       if (path === "/ai-mode") {
         reservation = visitorDay;
         return json(await aiMode(input, env.SERPAPI_KEY));
+      }
+      if (path === "/site-audit") {
+        reservation = visitorDay;
+        try { return json(await crawlSite(input.url)); }
+        catch (error) {
+          await useQuota("refund", {visitor, reservationDay: reservation}).catch(() => {});
+          const message = /^The (?:site’s robots\.txt|starting URL)/.test(error.message) ? error.message : "Could not start the crawl. Check the site URL and try again.";
+          return json({error: message}, 422);
+        }
       }
       if (!draftAllowed) return json({error: "The free writing allowance has been reached for today."}, 429);
       if (!env.AI) return json({error: "The writing model is unavailable."}, 503);
