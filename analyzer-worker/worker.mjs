@@ -247,6 +247,45 @@ function safeLink(value) {
   try { return publicUrl(value).href; } catch { return ""; }
 }
 
+function aiModeInput(values) {
+  const question = typeof values?.question === "string" ? values.question.trim() : "";
+  const brand = typeof values?.brand === "string" ? values.brand.trim() : "";
+  const domain = typeof values?.domain === "string" ? values.domain.trim() : "";
+  if (question.length < 5 || question.length > 300 || !brand || brand.length > 100 ||
+      !domain || !Object.hasOwn(countries, values.market)) throw new Error();
+  const host = publicUrl(/^https:\/\//i.test(domain) ? domain : "https://" + domain).hostname.replace(/^www\./, "");
+  return {question, brand, host, market: values.market};
+}
+
+async function aiMode(input, key) {
+  const url = new URL("https://serpapi.com/search.json");
+  url.search = new URLSearchParams({
+    engine: "google_ai_mode", q: input.question, gl: input.market === "gb" ? "uk" : input.market,
+    hl: input.market === "eg" ? "ar" : "en", api_key: key
+  });
+  const response = await fetch(url, {signal: AbortSignal.timeout(45000), redirect: "manual"});
+  const data = await response.json();
+  if (!response.ok || data.error || !Array.isArray(data.text_blocks)) throw new Error("AI Mode response unavailable.");
+  function read(block) {
+    if (!block || typeof block !== "object") return [];
+    const nested = [block.list, block.text_blocks].flatMap(items => Array.isArray(items) ? items.flatMap(read) : []);
+    return [block.heading, block.title, block.snippet, ...nested].filter(value => typeof value === "string" && value.trim());
+  }
+  const answer = data.text_blocks.flatMap(read).join("\n").trim().slice(0, 30000);
+  if (!answer) throw new Error("AI Mode answer unavailable.");
+  const normalise = value => " " + value.normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
+  const brand = normalise(input.brand);
+  const sources = (Array.isArray(data.references) ? data.references : []).flatMap(item => {
+    const link = safeLink(item?.link);
+    if (!link) return [];
+    const host = new URL(link).hostname;
+    return [{link, title: String(item.title || host).slice(0, 250),
+      own: host === input.host || host.endsWith("." + input.host)}];
+  });
+  return {answer, mentioned: brand.trim() !== "" && normalise(answer).includes(brand),
+    cited: sources.some(item => item.own), sources, checkedAt: new Date().toISOString()};
+}
+
 function searchQuestions(searches) {
   const results = new Map();
   for (const search of searches) {
@@ -701,7 +740,7 @@ export default {
     if (origins.has(origin)) headers["access-control-allow-origin"] = origin;
     const json = (body, status = 200) => Response.json(body, {status, headers});
     const path = new URL(request.url).pathname;
-    if (path !== "/analyze" && path !== "/draft") return json({error: "Not found."}, 404);
+    if (!["/analyze", "/draft", "/ai-mode"].includes(path)) return json({error: "Not found."}, 404);
     if (!origins.has(origin)) return json({error: "Open the analyzer on OS SEO."}, 403);
     if (request.method === "OPTIONS") return new Response(null, {status: 204, headers: {
       ...headers, "access-control-allow-methods": "POST", "access-control-allow-headers": "content-type"
@@ -729,6 +768,7 @@ export default {
       }
       const values = JSON.parse(body + decoder.decode());
       if (path === "/analyze") input = inputOf(values);
+      else if (path === "/ai-mode") input = aiModeInput(values);
       else {
         research = await openDraftSource(values.source, env.SERPAPI_KEY);
         if (!["article", "service"].includes(values.draft) || !Number.isInteger(values.words) || values.words < 200 || values.words > 2000) throw new Error();
@@ -739,7 +779,7 @@ export default {
         };
       }
     } catch {
-      return json({error: path === "/draft" ? "Run a fresh analysis and choose 200 to 2,000 words." : "Check the keyword, market, device and public HTTPS page URL."}, 400);
+      return json({error: path === "/draft" ? "Run a fresh analysis and choose 200 to 2,000 words." : path === "/ai-mode" ? "Check the question, brand, domain and country." : "Check the keyword, market, device and public HTTPS page URL."}, 400);
     }
 
     let stage = "quota";
@@ -750,14 +790,14 @@ export default {
       method: "POST", body: JSON.stringify(data)
     });
     try {
-      if (path === "/analyze") {
+      if (path !== "/draft") {
         const ip = request.headers.get("cf-connecting-ip") || "unknown";
         const signature = await crypto.subtle.sign("HMAC", await draftKey(env.SERPAPI_KEY),
           new TextEncoder().encode("visitor:" + visitorCalendar.format(new Date()) + ":" + ip));
         visitor = encode64(new Uint8Array(signature));
       }
       const gate = await useQuota("reserve", {
-        checks: (input.checks || 0) + (input.keywordGap ? 2 : 0), visitor,
+        checks: path === "/ai-mode" ? 1 : (input.checks || 0) + (input.keywordGap ? 2 : 0), visitor,
         writingParts: path === "/draft" ? partCount(input.words) : 0
       });
       const {code, draftAllowed, visitorDay} = await gate.json();
@@ -769,6 +809,10 @@ export default {
       if (path === "/analyze") {
         reservation = visitorDay;
         return json(await analyze(input, env));
+      }
+      if (path === "/ai-mode") {
+        reservation = visitorDay;
+        return json(await aiMode(input, env.SERPAPI_KEY));
       }
       if (!draftAllowed) return json({error: "The free writing allowance has been reached for today."}, 429);
       if (!env.AI) return json({error: "The writing model is unavailable."}, 503);
