@@ -13,7 +13,7 @@
   const root = document.createElement('div');
   root.id = 'osseo-chat-root';
   root.innerHTML = `
-    <button id="osseo-chat-launcher" type="button" aria-label="Open OS SEO assistant" aria-expanded="false" aria-controls="osseo-chat-window"><span class="oc-launcher-logo-shell"><img src="/images/os-seo-chat-launcher.webp" alt="" class="oc-launcher-logo" width="64" height="64" decoding="async"></span><span class="oc-launcher-close-mark" aria-hidden="true">${icons.close}</span><span class="oc-status"></span></button>
+    <button id="osseo-chat-launcher" type="button" aria-label="Open OS SEO assistant" aria-expanded="false" aria-controls="osseo-chat-window"><span class="oc-launcher-icon" aria-hidden="true">${icons.chat}</span><span class="oc-launcher-close-mark" aria-hidden="true">${icons.close}</span></button>
     <section id="osseo-chat-window" role="dialog" aria-label="OS SEO assistant" aria-modal="false" aria-hidden="true">
       <div class="oc-head">
         <div class="oc-avatar" aria-hidden="true"><img src="/images/os-seo-logo-mark.png" alt="" class="oc-header-logo" decoding="async"></div>
