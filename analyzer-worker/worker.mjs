@@ -141,8 +141,18 @@ async function google(input, key) {
     location: input.city ? `${input.city}, ${countries[input.market]}` : countries[input.market],
     api_key: key, no_cache: "true"
   });
-  const response = await fetch(url, {signal: AbortSignal.timeout(15000), redirect: "error"});
-  const data = await response.json();
+  let response;
+  try {
+    response = await fetch(url.href, {signal: AbortSignal.timeout(15000), redirect: "manual", headers: {accept: "application/json"}});
+  } catch (error) {
+    throw new Error(`Search provider connection: ${error.name}`);
+  }
+  let data;
+  try {
+    data = await response.json();
+  } catch {
+    throw new Error(`Search provider returned non-JSON: ${response.status}`);
+  }
   if (!response.ok || data.error || !Array.isArray(data.organic_results)) {
     throw new Error(`Search provider status: ${response.status}`);
   }
@@ -291,7 +301,7 @@ export default {
       stage = "analysis";
       return json(await analyze(input, env));
     } catch (error) {
-      const providerStatus = /^Search provider status: \d{3}$/.test(error.message) ? error.message : undefined;
+      const providerStatus = /^Search provider (?:status: \d{3}|returned non-JSON: \d{3}|connection: [A-Za-z]+)$/.test(error.message) ? error.message : error.name;
       return json({error: stage === "quota" ? "Search quota service is unavailable." : "The search provider is unavailable for this request.", providerStatus}, 502);
     }
   }
