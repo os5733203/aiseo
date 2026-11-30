@@ -208,3 +208,27 @@ html[lang="ar"] .os-tools-hero h1 { max-width: 16ch; line-height: 1.26; letter-s
 @media (prefers-reduced-motion: reduce) {
   .os-tools-hero::after { animation: none; }
 }
+
+
+/* Carry the logo palette into the lighter homepage sections. */
+body[data-page-language]:has(.os-tools-hero) {
+  --paper: #f7f8fa;
+  --ink: #1c2e44;
+  --green: #294c69;
+  --green-dark: #18354f;
+  --sage: #edf2f7;
+  --muted: #4e6175;
+  --line: #d6e0ea;
+}
+body:has(.os-tools-hero) .site-header { background: #f9fbfd; border-color: #d6e0ea; }
+body:has(.os-tools-hero) .site-header #site-nav { color: #20374c; }
+body:has(.os-tools-hero) .site-header .language { background: #eef3f8; border-color: #d5e0eb; color: #253d53; }
+body:has(.os-tools-hero) .site-header .reading-progress { background: #577896; }
+body:has(.os-tools-hero) #main :is(#services, .search-summary, .work, .process, .markets, .insights, .faq-section) .eyebrow { color: #526b81; }
+body:has(.os-tools-hero) #main :is(.search-summary, .trust, .process, .markets, .faq-section, .contact) { background: #edf2f7; }
+body:has(.os-tools-hero) #main :is(.search-summary, .trust, .process, .markets, .faq-section, .contact) :is(h2,h3) { color: #192e46; }
+body:has(.os-tools-hero) #main :is(.search-summary, .trust, .process, .markets, .faq-section, .contact) p { color: #485e73; }
+body:has(.os-tools-hero) #main .contact .button { background: #18354f; border-color: #18354f; color: #fff; }
+@media (max-width: 1100px) {
+  body:has(.os-tools-hero) .site-header #site-nav { background: #f9fbfd; }
+}
