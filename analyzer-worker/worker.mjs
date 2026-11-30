@@ -144,7 +144,7 @@ async function google(input, key) {
   const response = await fetch(url, {signal: AbortSignal.timeout(15000), redirect: "error"});
   const data = await response.json();
   if (!response.ok || data.error || !Array.isArray(data.organic_results)) {
-    throw new Error("Google results are unavailable for this search. Try the country without a city.");
+    throw new Error(`Search provider status: ${response.status}`);
   }
   return data;
 }
@@ -279,6 +279,7 @@ export default {
       return json({error: "Check the keyword, market, device and public HTTPS page URL."}, 400);
     }
 
+    let stage = "quota";
     try {
       const client = request.headers.get("cf-connecting-ip") || "unknown";
       const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(new Date().toISOString().slice(0, 13) + client));
@@ -287,9 +288,11 @@ export default {
         method: "POST", body: JSON.stringify({checks: input.checks, client: clientId})
       });
       if (!gate.ok) return json({error: "The free search allowance has been reached. Try again later."}, 429);
+      stage = "analysis";
       return json(await analyze(input, env));
-    } catch {
-      return json({error: "The search provider is unavailable for this request. Try again later or use the country without a city."}, 502);
+    } catch (error) {
+      const providerStatus = /^Search provider status: \d{3}$/.test(error.message) ? error.message : undefined;
+      return json({error: stage === "quota" ? "Search quota service is unavailable." : "The search provider is unavailable for this request.", providerStatus}, 502);
     }
   }
 };
