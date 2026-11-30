@@ -693,6 +693,7 @@ async function generateDraft(input, research, env) {
   }
 }
 
+const aiModeDailyLimit = 50;
 const visitorCalendar = new Intl.DateTimeFormat("en-CA", {timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit"});
 
 export class SearchQuota {
@@ -715,7 +716,8 @@ export class SearchQuota {
         return {};
       }
       const usage = state.month === month ? state.usage : 0;
-      if (visitor && (dailyVisitors[visitor] || 0) >= 2) return {code: "DAILY_ANALYSIS_LIMIT"};
+      const dailyLimit = visitor?.startsWith("ai-mode:") ? aiModeDailyLimit : 2;
+      if (visitor && (dailyVisitors[visitor] || 0) >= dailyLimit) return {code: "DAILY_ANALYSIS_LIMIT"};
       if (checks && usage + checks > 240) return {code: "SEARCH_BUDGET_LIMIT"};
       const writingUsed = state.day === day ? (state.writingUsed ?? state.drafts ?? 0) : 0;
       const draftAllowed = Boolean(writingParts && writingUsed + writingParts <= 12);
@@ -794,7 +796,8 @@ export default {
         const ip = request.headers.get("cf-connecting-ip") || "unknown";
         const signature = await crypto.subtle.sign("HMAC", await draftKey(env.SERPAPI_KEY),
           new TextEncoder().encode("visitor:" + visitorCalendar.format(new Date()) + ":" + ip));
-        visitor = encode64(new Uint8Array(signature));
+        const visitorId = encode64(new Uint8Array(signature));
+        visitor = path === "/ai-mode" ? "ai-mode:" + visitorId : visitorId;
       }
       const gate = await useQuota("reserve", {
         checks: path === "/ai-mode" ? 1 : (input.checks || 0) + (input.keywordGap ? 2 : 0), visitor,
@@ -802,7 +805,9 @@ export default {
       });
       const {code, draftAllowed, visitorDay} = await gate.json();
       if (code === "DAILY_ANALYSIS_LIMIT") return json({
-        code, error: "You’ve used your two free analyses for today."
+        code, error: path === "/ai-mode"
+          ? "You’ve used your " + aiModeDailyLimit + " AI Mode checks for today."
+          : "You’ve used your two free analyses for today."
       }, 429);
       if (!gate.ok) return json({error: "The free search allowance has been reached. Try again later."}, gate.status === 429 ? 429 : 502);
       stage = "analysis";
