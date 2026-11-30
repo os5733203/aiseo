@@ -98,3 +98,28 @@ html[lang="ar"] .os-tools-hero h1 { max-width: 16ch; line-height: 1.26; letter-s
   .site-header .presence-dot { animation: none; }
   .site-header .founder-whatsapp, .os-tools-panel li a { transition: none; }
 }
+
+.os-tool-strip { position: relative; background: #e8f0f8; border-block: 1px solid #c6d6e7; color: #0f2039; }
+.os-tool-strip-head { display: flex; justify-content: space-between; align-items: center; gap: .75rem; padding-block-start: .65rem; }
+.os-tool-strip-head h2 { margin: 0; font-size: .95rem; font-weight: 800; }
+.os-tool-strip-pause { display: flex; align-items: center; gap: .35rem; font-size: .8rem; cursor: pointer; }
+.os-tool-strip-pause input { accent-color: #174d83; }
+.os-tool-strip-window { overflow: hidden; padding-block: .65rem .85rem; }
+.os-tool-strip-track { display: flex; width: max-content; direction: ltr; animation: os-tool-strip-scroll 26s linear infinite; }
+.os-tool-strip-group { display: flex; flex: 0 0 auto; min-width: 100vw; justify-content: space-evenly; align-items: center; gap: .7rem; padding-inline: .7rem; }
+.os-tool-strip-group a { display: inline-flex; align-items: center; gap: .5rem; white-space: nowrap; color: #0f2039; background: #fff; border: 1px solid #b8cde0; padding: .55rem .9rem; border-radius: 2rem; font-size: .9rem; font-weight: 700; text-decoration: none; }
+.os-tool-strip-group a:hover { border-color: #52789e; background: #f8fbff; }
+.os-tool-strip-group a:focus-visible { outline: 2px solid #174d83; outline-offset: 2px; }
+.os-tool-strip-group a span { color: #825913; }
+.os-tool-strip-window:hover .os-tool-strip-track,
+.os-tool-strip:has(.os-tool-strip-pause input:checked) .os-tool-strip-track { animation-play-state: paused; }
+.os-tool-strip-window:focus-within .os-tool-strip-track { animation: none; }
+.os-tool-strip-window:focus-within .os-tool-strip-group { flex-wrap: wrap; width: 100%; }
+.os-tool-strip-window:focus-within .os-tool-strip-track { width: auto; }
+.os-tool-strip-window:focus-within .os-tool-strip-group[aria-hidden="true"] { display: none; }
+@keyframes os-tool-strip-scroll { to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) {
+  .os-tool-strip-pause, .os-tool-strip-group[aria-hidden="true"] { display: none; }
+  .os-tool-strip-track { width: auto; animation: none; }
+  .os-tool-strip-group { flex-wrap: wrap; width: 100%; }
+}
