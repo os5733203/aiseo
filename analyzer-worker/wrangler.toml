@@ -9,3 +9,6 @@ class_name = "SearchQuota"
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["SearchQuota"]
+
+[ai]
+binding = "AI"
