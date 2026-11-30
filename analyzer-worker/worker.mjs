@@ -1,6 +1,6 @@
 const origins = new Set(["https://seowithomar.com", "https://www.seowithomar.com"]);
 const countries = { au: "Australia", ca: "Canada", gb: "United Kingdom", us: "United States" };
-const excluded = /(^|\.)(facebook\.com|instagram\.com|linkedin\.com|youtube\.com|reddit\.com|tiktok\.com|x\.com|pinterest\.com|yelp\.[\w.]+|yellowpages\.[\w.]+|hipages\.com\.au|truelocal\.com\.au|wordofmouth\.com\.au|clutch\.co|designrush\.com)$/i;
+const excluded = /(^|\.)(facebook\.com|instagram\.com|linkedin\.com|youtube\.com|reddit\.com|tiktok\.com|x\.com|pinterest\.com|yelp\.[\w.]+|yellowpages\.[\w.]+|hipages\.com\.au|serviceseeking\.com\.au|oneflare\.com\.au|service\.com\.au|yellowpages\.com\.au|localsearch\.com\.au|startlocal\.com\.au|truelocal\.com\.au|wordofmouth\.com\.au|clutch\.co|designrush\.com)$/i;
 const stop = new Set("about across after also and are best can company could does for from get has have how into more our services should than that the their them there these they this those through use was what when where which who will with would you your home contact".split(" "));
 
 function publicUrl(raw) {
@@ -36,6 +36,24 @@ function hostKey(raw) {
 function terms(text) {
   return (text.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}-]{2,}/gu) || [])
     .filter(word => !stop.has(word) && !/^\d+$/.test(word));
+}
+
+function namedEntities(value) {
+  const found = new Map();
+  const types = new Set(["Organization", "LocalBusiness", "ProfessionalService", "RoofingContractor", "HomeAndConstructionBusiness", "Service", "Product", "Person", "Place", "City", "Brand"]);
+  const pending = [value];
+  let examined = 0;
+  while (pending.length && examined++ < 120 && found.size < 20) {
+    const node = pending.pop();
+    if (!node || typeof node !== "object") continue;
+    for (const child of Object.values(node)) {
+      if (child && typeof child === "object") pending.push(child);
+    }
+    const name = typeof node.name === "string" ? node.name.trim().slice(0, 150) : "";
+    const type = [node["@type"]].flat().map(value => String(value).split("/").at(-1)).find(value => types.has(value));
+    if (name && type) found.set(name.toLowerCase(), {name, type});
+  }
+  return [...found.values()];
 }
 
 function pageTopics(headings) {
@@ -86,7 +104,7 @@ async function pageAudit(raw) {
       await response.body?.cancel();
       return {url: raw, error: `Page did not return HTML (HTTP ${response.status}).`};
     }
-    const page = {url: raw, title: "", h1: [], headings: [], description: "", canonical: "", robots: response.headers.get("x-robots-tag") || ""};
+    const page = {url: raw, title: "", h1: [], headings: [], entities: [], description: "", canonical: "", robots: response.headers.get("x-robots-tag") || ""};
     const rewriter = new HTMLRewriter();
     for (const [selector, field] of [["title", "title"], ["h1", "h1"], ["h2,h3", "headings"]]) {
       let buffer = "";
@@ -108,6 +126,23 @@ async function pageAudit(raw) {
         }
       });
     }
+    let schema = "";
+    rewriter.on('script[type="application/ld+json"]', {
+      element(el) {
+        schema = "";
+        el.onEndTag(() => {
+          if (schema.length >= 24000 || page.entities.length >= 24) return;
+          try {
+            const known = new Set(page.entities.map(entity => entity.name.toLowerCase()));
+            for (const entity of namedEntities(JSON.parse(schema))) {
+              if (!known.has(entity.name.toLowerCase()) && page.entities.length < 24) page.entities.push(entity);
+              known.add(entity.name.toLowerCase());
+            }
+          } catch { /* Ignore invalid JSON-LD. */ }
+        });
+      },
+      text(chunk) { schema = (schema + chunk.text).slice(0, 24000); }
+    });
     rewriter.on("meta[name]", {element(el) {
       const name = el.getAttribute("name").toLowerCase();
       const content = (el.getAttribute("content") || "").slice(0, 500);
@@ -181,6 +216,15 @@ function compare(input, searches, pages, own, ranks, ownRanks) {
     }
   }
   if (!actions.length) actions.push("Review the ranking pages and questions below before deciding what to cover.");
+  const entities = new Map();
+  for (const page of pages) {
+    for (const entity of page.entities || []) {
+      const key = entity.name.toLowerCase();
+      const entry = entities.get(key) || {...entity, sources: []};
+      entry.sources.push(page.url);
+      entities.set(key, entry);
+    }
+  }
   const intentCorpus = input.keyword + " " + ranks.map(row => row.title).join(" ");
   const intent = /\b(price|buy|quote|book|hire|near me|cost|services?)\b/i.test(intentCorpus) ? "Commercial / service" :
     /\b(how|what|guide|tips|why|when)\b/i.test(intentCorpus) ? "Informational" : "Mixed / unclear";
@@ -188,7 +232,7 @@ function compare(input, searches, pages, own, ranks, ownRanks) {
     query: input.keyword, market: countries[input.market], city: input.city, device: input.device,
     checkedAt: new Date().toISOString(), checks: searches.length, intent, competitors: ranks, pages, own, ownRanks,
     questions: [...new Set(searches.flatMap(search => (search.related_questions || []).map(item => item.question)).filter(Boolean))].slice(0, 12),
-    supporting, actions: actions.slice(0, 3)
+    supporting, entities: [...entities.values()].sort((a, b) => b.sources.length - a.sources.length).slice(0, 15), actions: actions.slice(0, 3)
   };
 }
 
