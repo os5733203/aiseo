@@ -1,6 +1,6 @@
 const origins = new Set(["https://seowithomar.com", "https://www.seowithomar.com"]);
 const countries = { au: "Australia", ca: "Canada", ie: "Ireland", gb: "United Kingdom", us: "United States", eg: "Egypt" };
-const excluded = /(^|\.)(facebook\.com|instagram\.com|linkedin\.com|youtube\.com|reddit\.com|tiktok\.com|x\.com|pinterest\.com|yelp\.[\w.]+|yellowpages\.[\w.]+|hipages\.com\.au|serviceseeking\.com\.au|oneflare\.com\.au|service\.com\.au|yellowpages\.com\.au|localsearch\.com\.au|startlocal\.com\.au|truelocal\.com\.au|wordofmouth\.com\.au|clutch\.co|designrush\.com)$/i;
+const excluded = /(^|\.)(facebook\.com|instagram\.com|linkedin\.com|youtube\.com|reddit\.com|tiktok\.com|x\.com|pinterest\.com|yelp\.[\w.]+|yellowpages\.[\w.]+|hipages\.com\.au|serviceseeking\.com\.au|oneflare\.com\.au|service\.com\.au|yellowpages\.com\.au|localsearch\.com\.au|startlocal\.com\.au|truelocal\.com\.au|wordofmouth\.com\.au|clutch\.co|designrush\.com|constructionireland\.ie)$/i;
 const stop = new Set("about across after also and are best can company could does for from get has have how into more our services should than that the their them there these they this those through use was what when where which who will with would you your home contact".split(" "));
 
 const locales = {
@@ -65,7 +65,7 @@ function hostKey(raw) {
 
 function terms(text) {
   return (text.toLowerCase().match(/[\p{L}\p{N}][\p{L}\p{N}-]{2,}/gu) || [])
-    .filter(word => !stop.has(word) && !/^\d+$/.test(word) && !/^(svg|viewbox|xmlns|path|amp|quot|nbsp)$/.test(word));
+    .filter(word => !stop.has(word) && !/^\d+$/.test(word) && !/^(svg|viewbox|xmlns|path|amp|quot|nbsp|no\d+)$/.test(word));
 }
 
 function namedEntities(value) {
@@ -449,7 +449,7 @@ async function analyze(input, env, clientId) {
           continue;
         }
         if (excluded.test(host) || sponsoredHosts.test(host) ||
-            /\/(?:directory|business-directory|listings|marketplace)\//i.test(url.pathname) ||
+            /\/(?:directory|business-directory|listings|marketplace|d_t)\//i.test(url.pathname) ||
             directoryText.test(result.title || "")) continue;
         const entry = grouped.get(url.href) || {url: url.href, title: result.title || host, ranks: Array(input.checks).fill(null)};
         entry.ranks[index] ??= result.position;
