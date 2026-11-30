@@ -134,7 +134,7 @@ async function pageAudit(raw) {
       await response.body?.cancel();
       return {url: raw, error: `Page did not return HTML (HTTP ${response.status}).`};
     }
-    const page = {url: raw, title: "", h1: [], headings: [], entities: [], description: "", canonical: "", robots: response.headers.get("x-robots-tag") || ""};
+    const page = {url: raw, title: "", h1: [], headings: [], entities: [], excerpts: [], description: "", canonical: "", robots: response.headers.get("x-robots-tag") || ""};
     const rewriter = new HTMLRewriter().on("svg,script:not([type]),style", {element(el) { el.remove(); }});
     for (const [selector, field] of [["title", "title"], ["h1", "h1"], ["h2,h3", "headings"]]) {
       let buffer = "";
@@ -156,6 +156,19 @@ async function pageAudit(raw) {
         }
       });
     }
+    let paragraph = "";
+    rewriter.on("main p,article p", {
+      element(el) {
+        paragraph = "";
+        el.onEndTag(() => {
+          const text = cleanText(paragraph);
+          if (text.length >= 65 && page.excerpts.length < 5 && !page.excerpts.includes(text)) page.excerpts.push(text);
+        });
+      },
+      text(chunk) {
+        if (page.excerpts.length < 5) paragraph = (paragraph + chunk.text).slice(0, 340);
+      }
+    });
     let schema = "";
     rewriter.on('script[type="application/ld+json"]', {
       element(el) {
@@ -269,6 +282,13 @@ async function suggestAnswers(report, searches, input, env, clientId) {
       sources.set(url, {id: sources.size, url, title: (row.title || "").slice(0, 150), snippet: cleanText(row.snippet).slice(0, 400)});
     }
   }
+  for (const page of report.pages) {
+    const existing = sources.get(page.url);
+    const excerpts = [page.description, ...(page.excerpts || [])].filter(Boolean).slice(0, 3);
+    if (!excerpts.length) continue;
+    if (existing) existing.snippet = [existing.snippet, ...excerpts].join(" ").slice(0, 850);
+    else sources.set(page.url, {id: sources.size, url: page.url, title: page.title, snippet: excerpts.join(" ").slice(0, 850)});
+  }
   if (!sources.size) return;
   try {
     const gate = await env.QUOTA.get(env.QUOTA.idFromName("analyzer")).fetch("https://quota.internal/reserve", {
@@ -283,7 +303,7 @@ async function suggestAnswers(report, searches, input, env, clientId) {
       chat_template_kwargs: {enable_thinking: false}, max_tokens: 900, temperature: 0.2
     });
     const text = result.choices?.[0]?.message?.content || result.response || "";
-    const answers = JSON.parse(text.replace(/^\s*```(?:json)?\s*|\s*```\s*$/gi, "").trim());
+    const answers = JSON.parse(text.replace(/^\s*<think>[\s\S]*?<\/think>\s*/i, "").replace(/^\s*```(?:json)?\s*|\s*```\s*$/gi, "").trim());
     if (!Array.isArray(answers)) return;
     const evidence = [...sources.values()];
     for (const item of answers) {
@@ -442,6 +462,8 @@ async function analyze(input, env, clientId) {
     suggestAnswers(report, searches, input, env, clientId)
   ]);
   report.keywordGap = keywordGap;
+  for (const page of report.pages) delete page.excerpts;
+  if (report.own) delete report.own.excerpts;
   if (selected.length) {
     const evidence = {
       keyword: input.keyword, searchQuery: report.searchQuery, market: report.market, city: report.city,
