@@ -1,0 +1,94 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Google AI Mode Visibility Checker | OS SEO</title><meta name="description" content="Check if Google AI Mode mentions your brand or cites your site for a question."><link rel="canonical" href="https://seowithomar.com/tools/ai-visibility/"><link rel="icon" href="/images/os-seo-logo-mark.png"><style>
+:root{color-scheme:dark;--navy:#0f2039;--gold:#e3a94f;--muted:#bdcadb;--line:#41516a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--navy);color:#fff;font:1rem/1.6 system-ui,sans-serif}
+.wrap{width:min(100% - 2.5rem,66rem);margin-inline:auto}
+header{border-bottom:1px solid var(--line)}
+header .wrap{display:flex;align-items:center;justify-content:space-between;padding-block:1rem;gap:1rem}
+.brand{display:flex;align-items:center;gap:.65rem;font-weight:800;color:#fff;text-decoration:none}
+.brand img{width:2.25rem;height:2.25rem;object-fit:contain}
+a{color:var(--gold)}
+a:focus-visible{outline:2px solid #fff;outline-offset:5px}
+main{padding-block:clamp(3rem,8vw,7rem)}
+h1,h2,p{margin:0}
+h1{font-size:clamp(2.8rem,8vw,5.5rem);line-height:1.03;letter-spacing:-.055em}
+.intro{margin-top:1.15rem;color:var(--muted);max-width:36rem;font-size:1.15rem}
+.tool{margin-top:2.5rem;display:grid;grid-template-columns:1fr auto;align-items:center;gap:2rem;border:1px solid var(--line);border-top:3px solid var(--gold);border-radius:1rem;background:#162943;padding:clamp(1.3rem,5vw,2.5rem)}
+h2{font-size:clamp(1.4rem,4vw,2rem);line-height:1.2}
+.tool p{margin-top:.8rem;color:var(--muted);max-width:36rem}
+.tool .limit{font-size:.9rem}
+.button{display:inline-block;border-radius:.55rem;padding:.75rem 1.1rem;background:var(--gold);color:var(--navy);font-weight:800;text-decoration:none;text-align:center}
+.button:hover{background:#f2bc69}
+@media(max-width:600px){.tool{grid-template-columns:1fr;gap:1.25rem}.button{justify-self:start}}
+
+form{display:grid;gap:1rem;max-width:42rem;margin-block:2rem}
+label{display:grid;gap:.3rem}
+input,select,textarea,button{font:inherit}
+input,select,textarea{padding:.65rem;border:1px solid var(--line);border-radius:.5rem;background:#162943;color:white;width:100%}
+button{justify-self:start;border:0;cursor:pointer}
+button:disabled{opacity:.6;cursor:wait}
+#answer{white-space:pre-wrap}section{margin-block:2rem}dialog{background:#162943;color:white;border:1px solid var(--gold);border-radius:1rem;max-width:min(30rem,90vw);padding:1.5rem}dialog::backdrop{background:#000a}dialog a{display:inline-block;margin:1rem 1rem 0 0}
+</style></head><body>
+<header><div class="wrap"><a class="brand" href="/">OS SEO</a><a href="/tools/">All tools</a></div></header>
+<main class="wrap"><h1>Google AI Mode Visibility Checker</h1>
+<p class="intro">See whether Google AI Mode mentions your brand or cites your website for a question. Two free checks per day shared with the SEO Analyzer.</p>
+<form id="check">
+<label>Question<textarea name="question" rows="3" minlength="5" maxlength="300" required placeholder="Which companies offer roof repairs in Dublin?"></textarea></label>
+<label>Brand name<input name="brand" maxlength="100" required placeholder="Your business name"></label>
+<label>Website domain<input name="domain" maxlength="250" required placeholder="example.com"></label>
+<label>Country<select name="market"><option value="au">Australia</option><option value="ca">Canada</option><option value="ie">Ireland</option><option value="gb">United Kingdom</option><option value="us">United States</option><option value="eg">Egypt</option></select></label>
+<button class="button">Check AI visibility</button>
+</form>
+<p id="status" role="status"></p>
+<div id="result" hidden><section><h2 id="summary"></h2><p>Results reflect this question and country at the time of the check.</p></section><section><h2>Google AI Mode answer</h2><p id="answer"></p></section><section><h2>Cited pages</h2><ul id="sources"></ul><p id="empty">No cited pages were returned.</p></section></div></main>
+<dialog id="limit" aria-labelledby="limit-title"><h2 id="limit-title">Daily limit reached</h2><p>Contact Omar to request more checks.</p><a class="button" href="https://wa.me/201221403257?text=Hi%20Omar%2C%20I%20would%20like%20more%20AI%20visibility%20checks." target="_blank" rel="noopener noreferrer">Contact on WhatsApp</a><button id="close" type="button">Close</button></dialog><script>
+const form = document.querySelector("#check");
+const status = document.querySelector("#status");
+const result = document.querySelector("#result");
+const dialog = document.querySelector("#limit");
+form.addEventListener("submit", async event => {
+  event.preventDefault();
+  const button = form.querySelector("button");
+  button.disabled = true;
+  result.hidden = true;
+  status.textContent = "Checking Google AI Mode…";
+  try {
+    const response = await fetch("https://os-seo-analyzer.os5733203.workers.dev/ai-mode", {
+      method: "POST", headers: {"content-type": "application/json"},
+      body: JSON.stringify(Object.fromEntries(new FormData(form))),
+      signal: AbortSignal.timeout(55000)
+    });
+    const data = await response.json();
+    if (data.code === "DAILY_ANALYSIS_LIMIT") {
+      status.textContent = data.error;
+      dialog.showModal();
+      return;
+    }
+    if (!response.ok) throw new Error(data.error || "The check could not finish.");
+    document.querySelector("#summary").textContent =
+      "Brand mention: " + (data.mentioned ? "Found" : "Not detected") +
+      " · Domain citation: " + (data.cited ? "Found" : "Not detected");
+    document.querySelector("#answer").textContent = data.answer;
+    const items = data.sources.map(source => {
+      const item = document.createElement("li");
+      const link = document.createElement("a");
+      link.href = source.link;
+      link.textContent = source.title;
+      link.target = "_blank";
+      link.rel = "noopener noreferrer";
+      item.append(link);
+      if (source.own) item.append(" (your site)");
+      return item;
+    });
+    document.querySelector("#sources").replaceChildren(...items);
+    document.querySelector("#empty").hidden = items.length > 0;
+    result.hidden = false;
+    status.textContent = "Check complete.";
+  } catch (error) {
+    status.textContent = error.name === "TimeoutError" ? "The check timed out. Try again shortly." : error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+document.querySelector("#close").addEventListener("click", () => dialog.close());
+</script></body></html>
