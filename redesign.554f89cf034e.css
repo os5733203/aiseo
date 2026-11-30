@@ -169,3 +169,33 @@ html{scroll-padding-top:calc(var(--header-height) + 20px)}
 @media (max-width: 760px) {
   .site-header .nav-wrap > .brand > img { max-height: 44px; }
 }
+
+
+/* The common footer carries the same navy palette as the OS SEO tools. */
+.site-footer {
+  background: #111f31;
+  color: #f1f5fa;
+}
+.site-footer .footer-invitation {
+  padding-block: clamp(1.4rem, 3.5vw, 2.65rem);
+  border-color: #35465b;
+}
+.site-footer .footer-invitation h2,
+.site-footer .footer-grid h3 { color: #f1f5fa; }
+.site-footer .footer-invitation p,
+.site-footer .footer-grid ul,
+.site-footer .footer-brand p,
+.site-footer .footer-bottom { color: #c1cddd; }
+.site-footer .footer-cta {
+  background: #e4bb78;
+  border-color: #e4bb78;
+  color: #142238;
+}
+.site-footer .footer-cta:hover { background: #f0ce98; color: #142238; }
+.site-footer .footer-grid { padding-top: clamp(1.5rem, 4vw, 2.75rem); }
+.site-footer .footer-brand > a:not(:first-child) { color: #d8e4f2; }
+.site-footer .footer-brand .footer-logo { background: transparent; padding: 0; }
+.site-footer .footer-brand .footer-logo img { max-width: 220px; }
+.site-footer .footer-grid li a:hover,
+.site-footer .footer-bottom a:hover { color: #f0ce98; }
+.site-footer .footer-bottom { border-color: #35465b; }
