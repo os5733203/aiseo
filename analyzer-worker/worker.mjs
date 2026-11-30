@@ -302,16 +302,27 @@ async function crawlSite(start) {
         if (!page.title) issues.push("Missing title");
         if (!page.description) issues.push("Missing meta description");
         if (!page.h1.length) issues.push("Missing H1");
+        if (page.h1.length > 1) issues.push("Multiple distinct H1 headings");
         if (!page.canonical) issues.push("No canonical declared");
+        else {
+          try {
+            const canonical = publicUrl(new URL(page.canonical, page.url).href);
+            if (canonical.href !== page.url) issues.push("Canonical points to another URL");
+          } catch {
+            issues.push("Canonical URL is invalid");
+          }
+        }
         if (/\bnoindex\b/i.test(page.robots)) issues.push("Noindex directive");
         if (page.partial) issues.push("HTML was only partially scanned");
       }
-      pages.push({url: page.url, from: page.from, title: page.title || "", status: page.status || null, issues});
+      pages.push({url: page.url, from: page.from, title: page.title || "", status: page.status || null, description: page.description || "", h1: page.h1 || [], canonical: page.canonical || "", issues});
     }
   }
   for (const page of pages) {
-    if (!page.title) continue;
-    if (pages.some(other => other !== page && other.title.toLowerCase() === page.title.toLowerCase())) page.issues.push("Duplicate title in sampled pages");
+    if (page.title && pages.some(other => other !== page && other.title.toLowerCase() === page.title.toLowerCase())) page.issues.push("Duplicate title in sampled pages");
+    if (page.description && pages.some(other => other !== page && other.description.toLowerCase() === page.description.toLowerCase())) {
+      page.issues.push("Duplicate meta description in sampled pages");
+    }
   }
   return {pages, limit, moreDiscovered: queue.length > 0};
 }
