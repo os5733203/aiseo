@@ -1,129 +1,239 @@
-const form = document.querySelector("#analyzer");
-const statusLine = document.querySelector("#status");
-const report = document.querySelector("#report");
-const endpoint = document.querySelector('meta[name="analyzer-endpoint"]').content;
+const $ = selector => document.querySelector(selector);
+const endpoint = $('meta[name="analyzer-endpoint"]').content;
+const markets = {Australia: "au", Ireland: "ie", "United Kingdom": "gb", "United States": "us", Egypt: "eg", Canada: "ca"};
+const cityLists = {au: ["Sydney", "Melbourne", "Brisbane", "Perth", "Adelaide"], ie: ["Dublin", "Cork", "Galway"], gb: ["London", "Manchester", "Birmingham"], us: ["New York", "Los Angeles", "Chicago"], eg: ["Cairo", "Alexandria", "Giza"], ca: ["Toronto", "Vancouver", "Calgary"]};
+const suburbs = {sydney: ["Parramatta", "Blacktown", "Penrith", "Chatswood", "Bondi", "Liverpool", "Marrickville"], melbourne: ["Richmond", "Carlton", "Footscray", "Dandenong"], dublin: ["Tallaght", "Clontarf", "Ballsbridge"], cairo: ["Nasr City", "Maadi", "Heliopolis", "New Cairo"]};
+const safe = value => String(value ?? "").replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const urlOf = raw => {
+  try { const url = new URL(raw); return url.protocol === "https:" ? url.href : ""; } catch { return ""; }
+};
+const domainOf = raw => {
+  const url = urlOf(raw);
+  return url ? new URL(url).hostname.replace(/^www\./, "") : "";
+};
+function anchor(raw, label) {
+  const url = urlOf(raw);
+  return url ? `<a href="${safe(url)}" target="_blank" rel="noopener noreferrer">${safe(label)}</a>` : safe(label);
+}
+function toast(message) {
+  const item = $("#toast");
+  item.textContent = message;
+  item.classList.add("on");
+  setTimeout(() => item.classList.remove("on"), 1800);
+}
+async function copy(text, message) {
+  try { await navigator.clipboard.writeText(text); toast(message); }
+  catch { toast("Copy is blocked here. Select the text instead."); }
+}
+function selectLocations() {
+  $("#city-options").replaceChildren(...(cityLists[markets[$("#mk").value]] || []).map(value => new Option(value, value)));
+  $("#suburb-options").replaceChildren(...(suburbs[$("#ct").value.trim().toLowerCase()] || []).map(value => new Option(value, value)));
+}
+$("#mk").addEventListener("change", () => {
+  $("#ct").value = $("#region").value = $("#suburb").value = "";
+  selectLocations();
+});
+$("#ct").addEventListener("input", selectLocations);
+selectLocations();
+document.querySelectorAll("[data-k]").forEach(button => {
+  button.onclick = () => {
+    const [keyword, city, market] = button.dataset.k.split("|");
+    $("#kw").value = keyword;
+    $("#ct").value = city;
+    $("#mk").value = market;
+    $("#region").value = $("#suburb").value = "";
+    selectLocations();
+  };
+});
+
+async function request(path, data, timeout) {
+  const response = await fetch(new URL(path, endpoint), {
+    method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(data),
+    signal: AbortSignal.timeout(timeout)
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || "The request could not finish.");
+  return result;
+}
+
+function questionCategory(question) {
+  if (/\b(price|cost|pay|quote|much)\b|تكلفة|السعر/i.test(question)) return "Cost";
+  if (/\b(myself|diy|legal|licen[cs]e|electrician)\b|بنفسك|ترخيص/i.test(question)) return "DIY";
+  return "Other";
+}
+
+async function runAnalysis() {
+  const report = await request("./analyze", {
+    keyword: $("#kw").value.trim(), site: $("#pg").value.trim(),
+    market: markets[$("#mk").value], city: $("#ct").value.trim(), region: $("#region").value.trim(),
+    suburb: $("#suburb").value.trim(), device: $("#dv").value.toLowerCase(),
+    checks: Number($("#ck").value), keywordGap: $("#check-gaps").checked
+  }, 65000);
+  const questions = report.paa || (report.questions || []).map(question => ({question}));
+  return {
+    comp: (report.competitors || []).map(c => [c.title, domainOf(c.url), c.ranks, c.url]),
+    paa: questions.map(q => [q.question, questionCategory(q.question), q.answer || "", q.source || "", q.sourceTitle || "Source"]),
+    terms: (report.supporting || []).map(t => [t.term, t.sources.map(domainOf), t.sources]),
+    plan: (report.actions || []).map(action => {
+      const split = action.indexOf(". ");
+      return split < 0 ? [action, ""] : [action.slice(0, split), action.slice(split + 2)];
+    }),
+    report
+  };
+}
+
+$("#go").onclick = async () => {
+  const status = $("#status");
+  if (!$("#kw").value.trim()) { status.textContent = "Enter a target keyword to start."; $("#kw").focus(); return; }
+  if ($("#suburb").value.trim() && !$("#ct").value.trim()) { status.textContent = "Enter the parent city for your suburb."; $("#ct").focus(); return; }
+  if (!$("#pg").reportValidity()) return;
+  const button = $("#go");
+  button.disabled = true;
+  button.textContent = "Analyzing…";
+  status.textContent = "Running searches and reading pages…";
+  $("#bar").style.display = "block";
+  $("#pb").style.width = "8%";
+  const advance = setTimeout(() => $("#pb").style.width = "92%", 60);
+  try {
+    const data = await runAnalysis();
+    $("#pb").style.width = "100%";
+    status.textContent = "Analysis complete.";
+    render(data);
+  } catch (error) {
+    status.textContent = error.name === "TimeoutError" ? "Analysis timed out. Try one search or a broader location." : error.message;
+  } finally {
+    clearTimeout(advance);
+    setTimeout(() => { $("#bar").style.display = "none"; $("#pb").style.width = "0"; }, 500);
+    button.disabled = false;
+    button.textContent = "Analyze";
+  }
+};
+
+function render(data) {
+  const r = data.report;
+  $("#empty").style.display = "none";
+  $("#res").style.display = "block";
+  $("#rk").textContent = r.searchQuery || r.query;
+  const locations = [r.suburb, r.city, r.region, r.market].filter(Boolean).join(", ");
+  const provider = r.locationUsed?.length ? ` · Search location: ${r.locationUsed.join(" / ")}` : "";
+  $("#rm").innerHTML = `${safe(locations)} on ${safe(r.device)}, ${new Date(r.checkedAt).toLocaleDateString()} ${safe(provider)} &nbsp;<span class="chip">Intent: ${safe(r.intent)}</span>`;
+  $("#kpis").innerHTML = [[data.comp.length,"Competitor pages"],[data.paa.length,"Questions"],[data.terms.length,"Supporting terms"],[data.plan.length,"Actions"]]
+    .map(([n, label]) => `<div class="kpi"><b>${n}</b><span>${label}</span></div>`).join("");
+  $("#sc").innerHTML = Array.from({length: 10}, (_, i) => `<span>${i + 1}</span>`).join("");
+  document.querySelectorAll(".legend span").forEach((item, i) => item.hidden = i >= r.checks);
+  $("#rows").innerHTML = data.comp.map(([title, domain, positions, url]) => {
+    const dots = positions.map((p, i) => Number.isInteger(p) && p >= 1 && p <= 10
+      ? `<b class="o${i + 1}" style="grid-column:${p}" title="Check ${i + 1}: position ${p}"></b>` : "").join("");
+    const label = positions.map((p, i) => p ? `check ${i + 1} at ${p}` : "").filter(Boolean).join(", ");
+    return `<div class="r"><div>${anchor(url, title)}<small>${safe(domain)}</small></div><div class="track" role="img" aria-label="Positions: ${safe(label)}">${dots}</div></div>`;
+  }).join("") || '<p class="sub">No readable competitor pages matched this search.</p>';
+  renderQuestions(data.paa);
+  renderTerms(data.terms);
+  renderPlan(data.plan);
+  renderExtras(r);
+  $("#writer").replaceChildren();
+  if (r.draftSource) renderDraftForm(r.draftSource, r.intent, r.suburb || r.city);
+  $("#cp").onclick = () => copy(reportText(data, locations, provider), "Report copied");
+  if (innerWidth <= 980) $("#res").scrollIntoView({behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth"});
+}
+
+function questionText(q) {
+  return [q[0], q[2], q[3]].filter(Boolean).join("\n");
+}
+
+function renderQuestions(questions) {
+  const categories = ["All", ...new Set(questions.map(q => q[1]))];
+  $("#qf").innerHTML = categories.map((category, i) => `<button class="${i ? "" : "on"}" data-c="${safe(category)}">${safe(category)}</button>`).join("") +
+    '<button id="cq" style="margin-left:auto">Copy all</button>';
+  const show = category => {
+    $("#ql").innerHTML = questions.map((q, i) => category === "All" || q[1] === category
+      ? `<div class="q"><details><summary>${safe(q[0])}<em>${safe(q[1])}</em></summary><p>${safe(q[2] || "Google did not return an answer snippet for this question.")}</p>${q[3] ? anchor(q[3], q[4] || "Source") : ""}</details><button data-q="${i}">Copy</button></div>`
+      : "").join("") || '<p class="sub">No questions were returned for this search.</p>';
+    $("#ql").querySelectorAll("[data-q]").forEach(button => button.onclick = () => copy(questionText(questions[Number(button.dataset.q)]), "Question copied"));
+  };
+  show("All");
+  $("#qf").querySelectorAll("[data-c]").forEach(button => button.onclick = () => {
+    $("#qf").querySelectorAll("[data-c]").forEach(item => item.classList.toggle("on", item === button));
+    show(button.dataset.c);
+  });
+  $("#cq").disabled = !questions.length;
+  $("#cq").onclick = () => copy(questions.map(questionText).join("\n\n"), "Questions copied");
+}
+
+function renderTerms(terms) {
+  const show = filter => {
+    $("#tdet").style.display = "none";
+    $("#tl").innerHTML = terms.map(([term, domains], i) => term.toLowerCase().includes(filter.toLowerCase())
+      ? `<button class="term" data-t="${i}">${safe(term)}<b>${domains.length}</b></button>` : "").join("") ||
+      '<span style="color:var(--mute)">No terms match.</span>';
+    $("#tl").querySelectorAll(".term").forEach(button => button.onclick = () => {
+      $("#tl").querySelectorAll(".term").forEach(item => item.classList.toggle("on", item === button));
+      const [term, domains, urls] = terms[Number(button.dataset.t)];
+      $("#tdet").style.display = "block";
+      $("#tdet").innerHTML = `<strong>${safe(term)}</strong> appears in headings on ${domains.map((host, i) => anchor(urls[i], host)).join(", ")}.`;
+    });
+  };
+  $("#ts").value = "";
+  show("");
+  $("#ts").oninput = event => show(event.target.value);
+}
+
+function renderPlan(plan) {
+  $("#pl").innerHTML = plan.map(([title, detail], i) => `<li><input type="checkbox" id="a${i}"><label for="a${i}"><strong>${safe(title)}</strong><small>${safe(detail)}</small></label></li>`).join("");
+  const update = () => {
+    const items = [...$("#pl").querySelectorAll("input")];
+    const done = items.filter(item => item.checked).length;
+    items.forEach(item => item.closest("li").classList.toggle("ok", item.checked));
+    $("#pt").textContent = items.length ? `${done} of ${items.length} done` : "No actions found";
+    $("#pp").style.width = (items.length ? done / items.length * 100 : 0) + "%";
+  };
+  $("#pl").querySelectorAll("input").forEach(item => item.onchange = update);
+  update();
+}
+
+function renderExtras(report) {
+  const areas = $("#research-extras");
+  const gaps = report.keywordGap || {checks: [], suggestions: []};
+  const rank = value => Number.isInteger(value) ? String(value) : "Outside observed top 10";
+  const keywords = gaps.checks.map(item => {
+    if (item.error) return `<details><summary>${safe(item.query)}</summary><p>${safe(item.error)}</p></details>`;
+    const matches = item.competitors.map(c => `<tr><td>${anchor(c.url, domainOf(c.url))}</td><td>${safe(rank(c.rank))}</td></tr>`).join("");
+    return `<details><summary>${safe(item.query)}</summary><div class="scroll"><table><thead><tr><th>Domain</th><th>Organic position</th></tr></thead><tbody>${report.own ? `<tr><td>Your site</td><td>${safe(rank(item.ownRank))}</td></tr>` : ""}${matches}</tbody></table></div></details>`;
+  }).join("");
+  const headings = (report.gaps || []).map(g => `<details><summary>${safe(domainOf(g.url))}</summary><p>${(g.opportunities || []).map(x => safe(x.term)).join(", ") || "No distinct heading phrases found."}</p></details>`).join("");
+  const entities = (report.entities || []).map(e => `<li><strong>${safe(e.name)}</strong> · ${safe(e.type)} · ${e.sources.map(url => anchor(url, domainOf(url))).join(", ")}</li>`).join("");
+  const suggestions = gaps.suggestions.map(safe).join(" · ");
+  const own = report.own ? `<div class="card"><h3>Your page audit</h3><p class="sub">${anchor(report.own.url, report.own.url)}</p>${report.own.error ? `<p>${safe(report.own.error)}</p>` : `<ul>${[["Title",report.own.title],["H1",report.own.h1.join(" / ")],["Meta description",report.own.description],["Canonical",report.own.canonical],["Robots directives",report.own.robots.trim()]].map(([label,value]) => `<li>${label}: ${safe(value || "Not detected")}</li>`).join("")}</ul>`}</div>` : "";
+  areas.innerHTML = `<div class="card"><h3>Keyword gaps</h3><p class="sub">Related Google queries and optional ranking checks. Heading phrases are content opportunities.</p>${keywords || `<p class="detail-note">${gaps.requested ? "No related keywords were available to check." : "Enable keyword checks to compare observed top-10 rankings."}</p>`}${suggestions ? `<p>${suggestions}</p>` : ""}${headings}</div>
+    <div class="card"><h3>Entities</h3><p class="sub">Named entities from the structured data of competitor pages.</p>${entities ? `<ul>${entities}</ul>` : "<p>No structured entities were found.</p>"}</div>${own}`;
+}
+
+function reportText(d, locations, provider) {
+  const r = d.report;
+  const ranks = (positions, label = "Check") => positions.map((p, i) => `${label} ${i + 1}: ${p ?? "not observed"}`).join(", ");
+  const keywords = (r.keywordGap?.checks || []).map(k => [
+    k.query,
+    k.error || [r.own ? `Your site: ${k.ownRank ?? "outside observed top 10"}` : "",
+      ...k.competitors.map(c => `${domainOf(c.url)}: ${c.rank ?? "outside observed top 10"}`)].filter(Boolean).join(" · ")
+  ].join("\n")).join("\n\n");
+  return [
+    `${r.searchQuery || r.query} (${locations})${provider}\n${r.device} · ${r.intent}`,
+    "Competitors\n" + d.comp.map(c => `${c[0]} · ${c[3]} · ${ranks(c[2])}`).join("\n"),
+    "Questions\n" + d.paa.map(questionText).join("\n\n"),
+    "Supporting terms\n" + d.terms.map(t => `${t[0]}: ${t[1].join(", ")}`).join("\n"),
+    "Entities\n" + (r.entities || []).map(e => `${e.name} (${e.type}): ${e.sources.join(", ")}`).join("\n"),
+    "Related keywords\n" + (r.keywordGap?.suggestions || []).join(", "),
+    "Keyword gaps\n" + keywords,
+    "Content gaps\n" + (r.gaps || []).map(g => `${g.url}: ${g.opportunities.map(p => p.term).join(", ")}`).join("\n"),
+    "Action plan\n" + d.plan.map(p => p.filter(Boolean).join(". ")).join("\n")
+  ].join("\n\n");
+}
 
 function element(tag, value, parent) {
   const node = document.createElement(tag);
   if (value !== undefined) node.textContent = value;
   if (parent) parent.append(node);
   return node;
-}
-
-function section(title) {
-  const block = element("section", undefined, report);
-  element("h2", title, block);
-  return block;
-}
-
-function link(parent, label, url) {
-  try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "https:") throw new Error();
-    const anchor = element("a", label, parent);
-    anchor.href = parsed.href;
-  } catch {
-    element("span", label, parent);
-  }
-}
-
-function showList(parent, entries, fallback, tag = "ul") {
-  if (!entries.length) {
-    element("p", fallback, parent);
-    return;
-  }
-  const list = element(tag, undefined, parent);
-  for (const entry of entries) element("li", entry, list);
-}
-
-function render(data) {
-  report.replaceChildren();
-  const summary = section(data.query);
-  element("p", [data.city, data.market, data.device, new Date(data.checkedAt).toLocaleString()].filter(Boolean).join(" · "), summary);
-  element("p", `Estimated search intent: ${data.intent}`, summary);
-
-  const competitors = section("Organic competitors");
-  if (data.competitors.length) {
-    const wrap = element("div", undefined, competitors);
-    wrap.className = "table-wrap";
-    const table = element("table", undefined, wrap);
-    element("caption", `Positions from the first 10 organic results per check. — means the page was not observed.`, table);
-    const header = element("tr", undefined, element("thead", undefined, table));
-    for (const label of ["Page", ...Array.from({length: data.checks}, (_, i) => `Check ${i + 1}`), "Page type", "Page evidence"]) {
-      element("th", label, header).scope = "col";
-    }
-    const body = element("tbody", undefined, table);
-    for (const [index, row] of data.competitors.entries()) {
-      const tr = element("tr", undefined, body);
-      link(element("td", undefined, tr), row.title, row.url);
-      for (const rank of row.ranks) element("td", rank ?? "—", tr);
-      element("td", row.kind === "article" ? "Article" : row.kind === "service" ? "Service page" : "Unclassified", tr);
-      const page = data.pages[index];
-      element("td", page.error || page.h1[0] || page.title || "No title or heading captured.", tr);
-    }
-  } else {
-    element("p", "No eligible organic competitors appeared within the searched results.", competitors);
-  }
-
-  const questions = section("People Also Ask");
-  showList(questions, data.questions, "No question box was returned for these checks.");
-
-  const topics = section("Topics and supporting terms");
-  element("p", "Phrases found in competitor headings. Review them in context before adding them to your page.", topics);
-  if (data.supporting.length) {
-    const list = element("ul", undefined, topics);
-    for (const topic of data.supporting) {
-      const item = element("li", `${topic.term}${topic.gap ? " · not found in your headings" : ""} — `, list);
-      topic.sources.forEach((url, i) => {
-        if (i) item.append(", ");
-        link(item, new URL(url).hostname, url);
-      });
-    }
-  } else {
-    element("p", "No supporting phrases were extracted from readable pages.", topics);
-  }
-
-  const entities = section("Entities from competitor pages");
-  if (data.entities?.length) {
-    const list = element("ul", undefined, entities);
-    for (const entity of data.entities) {
-      const item = element("li", `${entity.name} · ${entity.type} — `, list);
-      entity.sources.forEach((url, i) => {
-        if (i) item.append(", ");
-        link(item, new URL(url).hostname, url);
-      });
-    }
-  } else {
-    element("p", "No named entities were found in the structured data of the pages we could read.", entities);
-  }
-
-  const gaps = section("Content opportunities by competitor");
-  element("p", data.own && !data.own.error
-    ? "These phrases were found in competitor headings and did not appear in the headings we read on your page."
-    : "Use these heading phrases to plan a new page. Add an existing page URL for a direct comparison.", gaps);
-  for (const item of data.gaps || []) {
-    const block = element("div", undefined, gaps);
-    link(element("p", undefined, block), new URL(item.url).hostname, item.url);
-    showList(block, item.opportunities.map(x => `${x.term} · ${x.pagesCovering} analyzed page(s)`),
-      "No distinct heading phrases were found.");
-  }
-
-  if (data.own) {
-    const own = section("Your page audit");
-    link(own, data.own.url, data.own.url);
-    element("p", "Site positions: " + data.ownRanks.map(rank => rank ?? "not observed").join(" · "), own);
-    if (data.own.error) element("p", data.own.error, own);
-    else showList(own, [
-      `Title: ${data.own.title || "Missing"}`,
-      `H1: ${data.own.h1.join(" / ") || "Missing"}`,
-      `Meta description: ${data.own.description || "Missing"}`,
-      `Canonical: ${data.own.canonical || "Not declared"}`,
-      `Robots directives: ${data.own.robots.trim() || "None detected"}`
-    ], "");
-  }
-  if (data.actions.length) showList(section("Action plan"), data.actions, "", "ol");
-  if (data.draftSource) renderDraftForm(data.draftSource, data.intent);
-  report.hidden = false;
 }
 
 function labeledControl(parent, label, tag, name) {
@@ -137,8 +247,11 @@ function choices(select, entries) {
   for (const [value, label] of entries) element("option", label, select).value = value;
 }
 
-function renderDraftForm(source, intent) {
-  const block = section("Generate content from this report");
+function renderDraftForm(source, intent, location) {
+  const block = element("section", undefined, $("#writer"));
+  block.className = "card";
+  element("h3", "Generate content from this report", block);
+  if (location) element("p", "Target area: " + location, block).className = "sub";
   const writer = element("form", undefined, block);
   writer.className = "draft-form";
   const format = labeledControl(writer, "Content type", "select", "draft");
@@ -148,11 +261,12 @@ function renderDraftForm(source, intent) {
   Object.assign(words, {type: "number", min: 200, max: 2000, step: 1, value: 1000, required: true});
   const locale = labeledControl(writer, "Language", "select", "locale");
   choices(locale, [["", "Match market"], ["en-AU", "Australian English"], ["en-CA", "Canadian English"],
-    ["en-GB", "British English"], ["en-US", "American English"], ["ar", "Arabic"]]);
+    ["en-GB", "British English"], ["en-US", "American English"], ["en-IE", "Irish English"], ["ar", "Arabic"]]);
   const facts = labeledControl(writer, "Verified business facts (optional)", "input", "facts");
   facts.maxLength = 600;
   facts.placeholder = "Services, locations and details you can verify";
   const button = element("button", "Generate content", writer);
+  button.className = "btn";
   button.type = "submit";
   const progress = element("p", "", block);
   progress.setAttribute("role", "status");
@@ -200,6 +314,7 @@ function showDraft(output, draft) {
   article.rows = 22;
   article.dir = "auto";
   const copy = element("button", "Copy content and metadata", output);
+  copy.className = "ghost";
   copy.type = "button";
   copy.addEventListener("click", async () => {
     try {
@@ -211,35 +326,3 @@ function showDraft(output, draft) {
     }
   });
 }
-
-if (!endpoint) {
-  statusLine.textContent = "Live analysis is not connected yet.";
-  form.querySelector("button").disabled = true;
-}
-
-form.addEventListener("submit", async event => {
-  event.preventDefault();
-  if (!endpoint) return;
-  const button = form.querySelector("button");
-  const values = Object.fromEntries(new FormData(form));
-  values.checks = Number(values.checks);
-  button.disabled = true;
-  statusLine.removeAttribute("data-error");
-  statusLine.textContent = "Checking Google results and reading competitor pages…";
-  report.hidden = true;
-  try {
-    const response = await fetch(endpoint, {
-      method: "POST", headers: {"content-type": "application/json"},
-      body: JSON.stringify(values), signal: AbortSignal.timeout(45000)
-    });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || "The report could not be generated.");
-    render(data);
-    statusLine.textContent = "Analysis complete.";
-  } catch (error) {
-    statusLine.setAttribute("data-error", "");
-    statusLine.textContent = error.name === "TimeoutError" ? "The analysis timed out. Try again." : error.message;
-  } finally {
-    button.disabled = false;
-  }
-});
