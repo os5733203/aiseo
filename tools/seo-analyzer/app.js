@@ -52,7 +52,11 @@ async function request(path, data, timeout) {
     signal: AbortSignal.timeout(timeout)
   });
   const result = await response.json();
-  if (!response.ok) throw new Error(result.error || "The request could not finish.");
+  if (!response.ok) {
+    const error = new Error(result.error || "The request could not finish.");
+    error.code = result.code;
+    throw error;
+  }
   return result;
 }
 
@@ -100,6 +104,10 @@ $("#go").onclick = async () => {
     status.textContent = "Analysis complete.";
     render(data);
   } catch (error) {
+    if (error.code === "DAILY_ANALYSIS_LIMIT") {
+      const dialog = $("#daily-limit");
+      if (!dialog.open) dialog.showModal();
+    }
     status.textContent = error.name === "TimeoutError" ? "Analysis timed out. Try one search or a broader location." : error.message;
   } finally {
     clearTimeout(advance);
