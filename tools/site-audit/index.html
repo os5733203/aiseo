@@ -42,17 +42,13 @@ button:disabled{opacity:.65;cursor:wait}
 #category-filter select{font:inherit;background:#162943;color:white;padding:.35rem;margin-inline-start:.4rem}
 summary{cursor:pointer;font-weight:700}
 [hidden]{display:none!important}
-dialog{background:#162943;color:white;border:1px solid var(--gold);border-radius:1rem;max-width:min(30rem,90vw);padding:1.5rem}
-dialog::backdrop{background:#000a}
-dialog a{display:inline-block;margin:.75rem 0}
-dialog form{margin:0}
 </style>
 </head>
 <body>
 <header><div class="wrap"><a class="brand" href="/">OS SEO</a><a href="/tools/">All tools</a></div></header>
 <main class="wrap">
 <h1>Technical SEO audit</h1>
-<p class="intro">Enter a website URL to check up to eight linked pages on the same host. Two free audits per day.</p>
+<p class="intro">Enter a website URL to check up to eight linked pages on the same host.</p>
 <form id="audit-form">
 <label for="site-url">Website URL</label>
 <input id="site-url" name="url" type="text" inputmode="url" maxlength="500" placeholder="https://example.com/" required>
@@ -71,7 +67,6 @@ dialog form{margin:0}
 <div id="urls" hidden></div>
 </section>
 </main>
-<dialog id="limit"><h2>Daily audit limit reached</h2><p>Contact Omar to request more audits.</p><a href="https://wa.me/201221403257?text=Hi%20Omar%2C%20I%20would%20like%20more%20technical%20SEO%20audits." target="_blank" rel="noopener noreferrer">Contact on WhatsApp</a><form method="dialog"><button class="button">Close</button></form></dialog>
 <script>
 const checks = {
   "Missing title": ["Metadata", "Add a unique title that describes the page."],
@@ -178,7 +173,6 @@ form.addEventListener("submit", async event => {
       signal: AbortSignal.timeout(65000)
     });
     const data = await response.json();
-    if (data.code === "DAILY_ANALYSIS_LIMIT") byId("limit").showModal();
     if (!response.ok) throw new Error(data.error || "The audit could not finish.");
     renderReport(data);
   } catch (error) {
