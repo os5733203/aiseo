@@ -270,7 +270,7 @@ function searchQuestions(searches) {
   return [...results.values()].slice(0, 12);
 }
 
-async function suggestAnswers(report, searches, input, env, clientId) {
+async function suggestAnswers(report, searches, input, env) {
   const missing = report.paa.map((q, id) => ({id, question: q.question})).filter(item => !report.paa[item.id].answer).slice(0, 5);
   if (!missing.length || !env.AI) return;
   const sources = new Map();
@@ -292,7 +292,7 @@ async function suggestAnswers(report, searches, input, env, clientId) {
   if (!sources.size) return;
   try {
     const gate = await env.QUOTA.get(env.QUOTA.idFromName("analyzer")).fetch("https://quota.internal/reserve", {
-      method: "POST", body: JSON.stringify({checks: 0, client: clientId, faq: true})
+      method: "POST", body: JSON.stringify({checks: 0, faq: true})
     });
     if (!gate.ok || !(await gate.json()).faqAllowed) return;
     const result = await env.AI.run("@cf/google/gemma-4-26b-a4b-it", {
@@ -429,11 +429,7 @@ function compare(input, searches, pages, own, ranks, ownRanks) {
   };
 }
 
-function clientWindow() {
-  return String(Math.floor(Date.now() / (30 * 60 * 1000)));
-}
-
-async function analyze(input, env, clientId) {
+async function analyze(input, env) {
   const searches = await Promise.all(Array.from({length: input.checks}, () => google(input, env.SERPAPI_KEY)));
   const grouped = new Map();
   const ownHost = input.site ? hostKey(input.site) : "";
@@ -487,7 +483,7 @@ async function analyze(input, env, clientId) {
     selected.map(x => ({...x.row, kind: x.kind})), ownRanks);
   const [keywordGap] = await Promise.all([
     relatedKeywordRanks(input, searches, selected, ownHost, env.SERPAPI_KEY),
-    suggestAnswers(report, searches, input, env, clientId)
+    suggestAnswers(report, searches, input, env)
   ]);
   report.keywordGap = keywordGap;
   for (const page of report.pages) delete page.excerpts;
@@ -658,28 +654,43 @@ async function generateDraft(input, research, env) {
   }
 }
 
+const visitorCalendar = new Intl.DateTimeFormat("en-CA", {timeZone: "Africa/Cairo", year: "numeric", month: "2-digit", day: "2-digit"});
+
 export class SearchQuota {
   constructor(state) { this.state = state; }
 
   async fetch(request) {
-    const {checks, client, writingParts, faq} = await request.json();
-    const hour = clientWindow();
+    const {checks, visitor, writingParts, faq, reservationDay} = await request.json();
     const month = new Date().toISOString().slice(0, 7);
     const day = new Date().toISOString().slice(0, 10);
+    const visitorDay = visitorCalendar.format(new Date());
+    const refund = new URL(request.url).pathname === "/refund";
     const result = await this.state.storage.transaction(async tx => {
       const state = await tx.get("quota") || {};
+      const dailyVisitors = state.visitorDay === visitorDay ? state.dailyVisitors : {};
+      if (refund) {
+        if (reservationDay === visitorDay && dailyVisitors[visitor] > 0) {
+          dailyVisitors[visitor]--;
+          await tx.put("quota", {...state, visitorDay, dailyVisitors});
+        }
+        return {};
+      }
       const usage = state.month === month ? state.usage : 0;
-      const clients = state.hour === hour ? state.clients : {};
-      if (checks && (usage + checks > 240 || (clients[client] || 0) + checks > 6)) return null;
+      if (visitor && (dailyVisitors[visitor] || 0) >= 2) return {code: "DAILY_ANALYSIS_LIMIT"};
+      if (checks && usage + checks > 240) return {code: "SEARCH_BUDGET_LIMIT"};
       const writingUsed = state.day === day ? (state.writingUsed ?? state.drafts ?? 0) : 0;
       const draftAllowed = Boolean(writingParts && writingUsed + writingParts <= 12);
       const faqUsed = state.day === day ? (state.faqUsed || 0) : 0;
       const faqAllowed = Boolean(faq && faqUsed < 4);
-      clients[client] = (clients[client] || 0) + checks;
-      await tx.put("quota", {month, hour, usage: usage + checks, clients, day, writingUsed: writingUsed + (draftAllowed ? writingParts : 0), faqUsed: faqUsed + Number(faqAllowed)});
-      return {draftAllowed, faqAllowed};
+      if (visitor) dailyVisitors[visitor] = (dailyVisitors[visitor] || 0) + 1;
+      await tx.put("quota", {
+        month, usage: usage + checks, day, visitorDay, dailyVisitors,
+        writingUsed: writingUsed + (draftAllowed ? writingParts : 0),
+        faqUsed: faqUsed + Number(faqAllowed)
+      });
+      return {draftAllowed, faqAllowed, visitorDay};
     });
-    return result ? Response.json(result) : new Response(null, {status: 429});
+    return Response.json(result, {status: result.code ? 429 : 200});
   }
 }
 
@@ -732,22 +743,39 @@ export default {
     }
 
     let stage = "quota";
+    let reservation;
+    let visitor;
+    const quota = env.QUOTA.get(env.QUOTA.idFromName("analyzer"));
+    const useQuota = (route, data) => quota.fetch("https://quota.internal/" + route, {
+      method: "POST", body: JSON.stringify(data)
+    });
     try {
-      const client = request.headers.get("cf-connecting-ip") || "unknown";
-      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(clientWindow() + client));
-      const clientId = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, "0")).join("");
-      const gate = await env.QUOTA.get(env.QUOTA.idFromName("analyzer")).fetch("https://quota.internal/reserve", {
-        method: "POST", body: JSON.stringify({checks: (input.checks || 0) + (input.keywordGap ? 2 : 0), client: clientId, writingParts: path === "/draft" ? partCount(input.words) : 0})
+      if (path === "/analyze") {
+        const ip = request.headers.get("cf-connecting-ip") || "unknown";
+        const signature = await crypto.subtle.sign("HMAC", await draftKey(env.SERPAPI_KEY),
+          new TextEncoder().encode("visitor:" + visitorCalendar.format(new Date()) + ":" + ip));
+        visitor = encode64(new Uint8Array(signature));
+      }
+      const gate = await useQuota("reserve", {
+        checks: (input.checks || 0) + (input.keywordGap ? 2 : 0), visitor,
+        writingParts: path === "/draft" ? partCount(input.words) : 0
       });
-      if (!gate.ok) return json({error: "The free search allowance has been reached. Try again later."}, 429);
+      const {code, draftAllowed, visitorDay} = await gate.json();
+      if (code === "DAILY_ANALYSIS_LIMIT") return json({
+        code, error: "You’ve used your two free analyses for today."
+      }, 429);
+      if (!gate.ok) return json({error: "The free search allowance has been reached. Try again later."}, gate.status === 429 ? 429 : 502);
       stage = "analysis";
-      if (path === "/analyze") return json(await analyze(input, env, clientId));
-      const {draftAllowed} = await gate.json();
+      if (path === "/analyze") {
+        reservation = visitorDay;
+        return json(await analyze(input, env));
+      }
       if (!draftAllowed) return json({error: "The free writing allowance has been reached for today."}, 429);
       if (!env.AI) return json({error: "The writing model is unavailable."}, 503);
       const draft = await generateDraft(input, research, env);
       return json(draft, draft.error ? 502 : 200);
     } catch (error) {
+      if (reservation) await useQuota("refund", {visitor, reservationDay: reservation}).catch(() => {});
       const providerStatus = /^Search provider (?:status: \d{3}|returned non-JSON: \d{3}|connection: [A-Za-z]+)$/.test(error.message) ? error.message : error.name;
       return json({error: stage === "quota" ? "Search quota service is unavailable." : "The search provider is unavailable for this request.", providerStatus}, 502);
     }
