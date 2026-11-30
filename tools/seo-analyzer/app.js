@@ -107,29 +107,6 @@ function render(data) {
     showList(block, item.opportunities.map(x => `${x.term} · ${x.pagesCovering} analyzed page(s)`),
       "No distinct heading phrases were found.");
   }
-  if (data.draft) {
-    const draft = section("Editable first draft");
-    if (data.draft.error) element("p", data.draft.error, draft);
-    else {
-      element("p", `${data.draft.format === "article" ? "Article" : "Service page"} · ${data.draft.locale}. Review the draft and add your verified experience before publishing.`, draft);
-      const editor = element("textarea", undefined, draft);
-      editor.value = data.draft.text;
-      editor.rows = 16;
-      editor.dir = "auto";
-      editor.setAttribute("aria-label", "Editable content draft");
-      const copy = element("button", "Copy draft", draft);
-      copy.type = "button";
-      copy.addEventListener("click", async () => {
-        try {
-          await navigator.clipboard.writeText(editor.value);
-          copy.textContent = "Copied";
-        } catch {
-          editor.focus();
-          editor.select();
-        }
-      });
-    }
-  }
 
   if (data.own) {
     const own = section("Your page audit");
@@ -145,7 +122,94 @@ function render(data) {
     ], "");
   }
   if (data.actions.length) showList(section("Action plan"), data.actions, "", "ol");
+  if (data.draftSource) renderDraftForm(data.draftSource, data.intent);
   report.hidden = false;
+}
+
+function labeledControl(parent, label, tag, name) {
+  const wrapper = element("label", label, parent);
+  const control = element(tag, undefined, wrapper);
+  control.name = name;
+  return control;
+}
+
+function choices(select, entries) {
+  for (const [value, label] of entries) element("option", label, select).value = value;
+}
+
+function renderDraftForm(source, intent) {
+  const block = section("Generate content from this report");
+  const writer = element("form", undefined, block);
+  writer.className = "draft-form";
+  const format = labeledControl(writer, "Content type", "select", "draft");
+  choices(format, [["article", "Article"], ["service", "Service page"]]);
+  if (intent === "Commercial / service") format.value = "service";
+  const words = labeledControl(writer, "Target words (200–2,000)", "input", "words");
+  Object.assign(words, {type: "number", min: 200, max: 2000, step: 1, value: 1000, required: true});
+  const locale = labeledControl(writer, "Language", "select", "locale");
+  choices(locale, [["", "Match market"], ["en-AU", "Australian English"], ["en-CA", "Canadian English"],
+    ["en-GB", "British English"], ["en-US", "American English"], ["ar", "Arabic"]]);
+  const facts = labeledControl(writer, "Verified business facts (optional)", "input", "facts");
+  facts.maxLength = 600;
+  facts.placeholder = "Services, locations and details you can verify";
+  const button = element("button", "Generate content", writer);
+  button.type = "submit";
+  const progress = element("p", "", block);
+  progress.setAttribute("role", "status");
+  const output = element("div", undefined, block);
+  writer.addEventListener("submit", async event => {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(writer));
+    button.disabled = true;
+    progress.textContent = "Writing your draft, metadata and image titles…";
+    output.replaceChildren();
+    try {
+      const response = await fetch(new URL("./draft", endpoint), {
+        method: "POST", headers: {"content-type": "application/json"},
+        body: JSON.stringify({...values, words: Number(values.words), source}),
+        signal: AbortSignal.timeout(150000)
+      });
+      const draft = await response.json();
+      if (!response.ok) throw new Error(draft.error || "Could not generate content.");
+      showDraft(output, draft);
+      progress.textContent = "Content generated.";
+    } catch (error) {
+      progress.textContent = error.name === "TimeoutError" ? "Writing took too long. Try fewer words or run it again." : error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
+function showDraft(output, draft) {
+  element("h3", "Editable draft", output);
+  element("p", `${draft.locale} · ${draft.wordCount.toLocaleString()} words · target ${draft.requestedWords.toLocaleString()}`, output);
+  const title = labeledControl(output, "SEO title", "input", "seo-title");
+  title.value = draft.title;
+  title.dir = "auto";
+  const meta = labeledControl(output, "Meta description", "textarea", "meta-description");
+  meta.value = draft.metaDescription;
+  meta.rows = 2;
+  meta.dir = "auto";
+  const images = labeledControl(output, "Suggested image titles", "textarea", "image-titles");
+  images.value = draft.imageTitles.join("\n");
+  images.rows = draft.imageTitles.length;
+  images.dir = "auto";
+  const article = labeledControl(output, "Page content", "textarea", "page-content");
+  article.value = draft.text;
+  article.rows = 22;
+  article.dir = "auto";
+  const copy = element("button", "Copy content and metadata", output);
+  copy.type = "button";
+  copy.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText([title.value, meta.value, images.value, article.value].join("\n\n"));
+      copy.textContent = "Copied";
+    } catch {
+      article.focus();
+      article.select();
+    }
+  });
 }
 
 if (!endpoint) {
@@ -161,12 +225,12 @@ form.addEventListener("submit", async event => {
   values.checks = Number(values.checks);
   button.disabled = true;
   statusLine.removeAttribute("data-error");
-  statusLine.textContent = values.draft ? "Checking results, comparing pages and writing your draft…" : "Checking Google results and reading competitor pages…";
+  statusLine.textContent = "Checking Google results and reading competitor pages…";
   report.hidden = true;
   try {
     const response = await fetch(endpoint, {
       method: "POST", headers: {"content-type": "application/json"},
-      body: JSON.stringify(values), signal: AbortSignal.timeout(values.draft ? 90000 : 45000)
+      body: JSON.stringify(values), signal: AbortSignal.timeout(45000)
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "The report could not be generated.");
