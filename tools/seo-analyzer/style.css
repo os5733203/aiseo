@@ -47,5 +47,11 @@ caption { text-align: start; padding-bottom: 8px; color: var(--muted); }
   form button { grid-column: span 2; }
 }
 
-form .facts { grid-column: span 2; }
+form.draft-form { padding: 0; border: 0; border-radius: 0; margin-block: 16px; }
+form.draft-form label:nth-child(-n+2) { grid-column: auto; }
+form.draft-form label:nth-last-child(2) { grid-column: span 3; }
+#report div > label { display: block; margin-block: 12px; }
+@media (max-width: 620px) {
+  form.draft-form label:nth-last-child(2) { grid-column: span 2; }
+}
 #report textarea { display: block; width: 100%; margin-block: 12px; padding: 12px; border: 1px solid #9baabe; border-radius: 8px; color: var(--navy); font: inherit; resize: vertical; }
