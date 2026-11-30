@@ -863,7 +863,7 @@ export default {
       ...headers, "access-control-allow-methods": "POST", "access-control-allow-headers": "content-type"
     }});
     if (request.method !== "POST") return json({error: "Method not allowed."}, 405);
-    if (!env.SERPAPI_KEY || !env.QUOTA) return json({error: "Live analysis is not connected yet."}, 503);
+    if (path !== "/site-audit" && (!env.SERPAPI_KEY || !env.QUOTA)) return json({error: "Live analysis is not connected yet."}, 503);
 
     let input;
     let research;
@@ -904,6 +904,14 @@ export default {
       return json({error: path === "/draft" ? "Run a fresh analysis and choose 200 to 2,000 words." : path === "/ai-mode" ? "Check the question, brand, domain and country." : path === "/site-audit" ? "Enter a public HTTPS website URL." : "Check the keyword, market, device and public HTTPS page URL."}, 400);
     }
 
+    if (path === "/site-audit") {
+      try { return json(await crawlSite(input.url)); }
+      catch (error) {
+        const message = /^The (?:site’s robots\.txt|starting URL)/.test(error.message) ? error.message : "Could not start the crawl. Check the site URL and try again.";
+        return json({error: message}, 422);
+      }
+    }
+
     let stage = "quota";
     let reservation;
     let visitor;
@@ -917,7 +925,7 @@ export default {
         const signature = await crypto.subtle.sign("HMAC", await draftKey(env.SERPAPI_KEY),
           new TextEncoder().encode("visitor:" + visitorCalendar.format(new Date()) + ":" + ip));
         const visitorId = encode64(new Uint8Array(signature));
-        visitor = path === "/ai-mode" ? "ai-mode:" + visitorId : path === "/site-audit" ? "site-audit:" + visitorId : visitorId;
+        visitor = path === "/ai-mode" ? "ai-mode:" + visitorId : visitorId;
       }
       const gate = await useQuota("reserve", {
         checks: path === "/ai-mode" ? 1 : (input.checks || 0) + (input.keywordGap ? 2 : 0), visitor,
@@ -927,7 +935,7 @@ export default {
       if (code === "DAILY_ANALYSIS_LIMIT") return json({
         code, error: path === "/ai-mode"
           ? "You’ve used your " + aiModeDailyLimit + " AI Mode checks for today."
-          : path === "/site-audit" ? "You’ve used your two free site audits for today." : "You’ve used your two free analyses for today."
+          : "You’ve used your two free analyses for today."
       }, 429);
       if (!gate.ok) return json({error: "The free search allowance has been reached. Try again later."}, gate.status === 429 ? 429 : 502);
       stage = "analysis";
@@ -938,15 +946,6 @@ export default {
       if (path === "/ai-mode") {
         reservation = visitorDay;
         return json(await aiMode(input, env.SERPAPI_KEY));
-      }
-      if (path === "/site-audit") {
-        reservation = visitorDay;
-        try { return json(await crawlSite(input.url)); }
-        catch (error) {
-          await useQuota("refund", {visitor, reservationDay: reservation}).catch(() => {});
-          const message = /^The (?:site’s robots\.txt|starting URL)/.test(error.message) ? error.message : "Could not start the crawl. Check the site URL and try again.";
-          return json({error: message}, 422);
-        }
       }
       if (!draftAllowed) return json({error: "The free writing allowance has been reached for today."}, 429);
       if (!env.AI) return json({error: "The writing model is unavailable."}, 503);
