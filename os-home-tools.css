@@ -232,3 +232,11 @@ body:has(.os-tools-hero) #main .contact .button { background: #18354f; border-co
 @media (max-width: 1100px) {
   body:has(.os-tools-hero) .site-header #site-nav { background: #f9fbfd; }
 }
+
+/* The full navy wordmark is legible directly on the light homepage header. */
+body:has(.os-tools-hero) .site-header .nav-wrap > .brand { background: transparent; border-radius: 0; }
+body:has(.os-tools-hero) .site-header .nav-wrap > .brand > img {
+  content: normal;
+  aspect-ratio: 840 / 200;
+  max-height: none;
+}
