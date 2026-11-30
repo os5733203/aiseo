@@ -1,6 +1,6 @@
 const origins = new Set(["https://seowithomar.com", "https://www.seowithomar.com"]);
 const countries = { au: "Australia", ca: "Canada", ie: "Ireland", gb: "United Kingdom", us: "United States", eg: "Egypt" };
-const excluded = /(^|\.)(facebook\.com|instagram\.com|linkedin\.com|youtube\.com|reddit\.com|tiktok\.com|x\.com|pinterest\.com|yelp\.[\w.]+|yellowpages\.[\w.]+|hipages\.com\.au|serviceseeking\.com\.au|oneflare\.com\.au|service\.com\.au|yellowpages\.com\.au|localsearch\.com\.au|startlocal\.com\.au|truelocal\.com\.au|wordofmouth\.com\.au|clutch\.co|designrush\.com|constructionireland\.ie)$/i;
+const excluded = /(^|\.)(facebook\.com|instagram\.com|linkedin\.com|youtube\.com|reddit\.com|tiktok\.com|x\.com|pinterest\.com|yelp\.[\w.]+|yellowpages\.[\w.]+|hipages\.com\.au|serviceseeking\.com\.au|oneflare\.com\.au|service\.com\.au|yellowpages\.com\.au|localsearch\.com\.au|startlocal\.com\.au|truelocal\.com\.au|wordofmouth\.com\.au|clutch\.co|designrush\.com|constructionireland\.ie|goldenpages\.ie|bookmyroofer\.ie)$/i;
 const stop = new Set("about across after also and are best can company could does for from get has have how into more our services should than that the their them there these they this those through use was what when where which who will with would you your home contact".split(" "));
 
 const locales = {
