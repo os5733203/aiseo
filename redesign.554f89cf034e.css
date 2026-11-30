@@ -137,3 +137,35 @@ html{scroll-padding-top:calc(var(--header-height) + 20px)}
 [dir=rtl] .hero-immersive .hero-content{margin:0}
 [dir=rtl] .hero-photograph{transform:scaleX(-1)}
 [dir=rtl] .hero-side-note{right:auto;left:0}
+
+
+/* Use the approved light artwork across the site's shared navigation and footer. */
+.site-header .nav-wrap > .brand:has(> img) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  background: #0f2039;
+  border-radius: 8px;
+}
+.site-header .nav-wrap > .brand > img,
+.footer-brand .footer-logo > img {
+  content: url("/images/os-seo-logo-dark.png");
+  content: url("/images/os-seo-logo-dark.png") / "OS SEO — More visibility. More business.";
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 3840 / 1283;
+  object-fit: contain;
+}
+.site-header .nav-wrap > .brand > img {
+  max-height: 52px;
+}
+.footer-brand .footer-logo {
+  background: #0f2039;
+  padding: 0;
+  border-radius: 8px;
+}
+@media (max-width: 760px) {
+  .site-header .nav-wrap > .brand > img { max-height: 44px; }
+}
