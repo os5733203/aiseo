@@ -220,7 +220,7 @@ async function pageAudit(raw, crawl = false) {
   }
 }
 
-async function crawlSite(start) {
+async function crawlSetup(start) {
   const root = publicUrl(start);
   const agent = "OSSEO-Analyzer/1.0 (+https://seowithomar.com/)";
   await resolvePublic(root.hostname);
@@ -232,6 +232,7 @@ async function crawlSite(start) {
     throw new Error("The site’s robots.txt could not be checked.");
   }
   const groups = [];
+  const sitemapUrls = [];
   if (response.ok && /^text\/plain\b/i.test(response.headers.get("content-type") || "")) {
     const reader = response.body.getReader();
     const decoder = new TextDecoder();
@@ -249,6 +250,8 @@ async function crawlSite(start) {
     }
     let group;
     for (const line of (body + decoder.decode()).split(/\r?\n/)) {
+      const sitemap = line.trim().match(/^sitemap\s*:\s*(\S+)/i);
+      if (sitemap && sitemapUrls.length < 4) sitemapUrls.push(sitemap[1]);
       const directive = line.split("#", 1)[0].trim().match(/^(user-agent|allow|disallow)\s*:\s*(.*)$/i);
       if (!directive) continue;
       const [, key, value] = directive;
@@ -265,66 +268,180 @@ async function crawlSite(start) {
   } else await response.body?.cancel();
   const specific = groups.filter(group => group.agents.includes("osseo-analyzer"));
   const rules = (specific.length ? specific : groups.filter(group => group.agents.includes("*"))).flatMap(group => group.rules);
-  function allowed(path) {
-    let match;
-    for (const rule of rules) {
-      const end = rule.value.endsWith("$");
-      const text = end ? rule.value.slice(0, -1) : rule.value;
-      const pattern = text.split("*").map(part => part.replace(/[^a-zA-Z0-9/_% -]/g, char => "\\" + char)).join(".*");
-      if (new RegExp("^" + pattern + (end ? "$" : "")).test(path) &&
-          (!match || text.length > match.length || (text.length === match.length && rule.allow))) {
-        match = {length: text.length, allow: rule.allow};
-      }
+  if (!crawlAllowed(rules, root.pathname + root.search)) throw new Error("The starting URL is blocked by robots.txt.");
+  const sitemap = await crawlSitemaps(root, sitemapUrls, agent, rules);
+  return {rules, sitemap};
+}
+
+function crawlAllowed(rules, path) {
+  let match;
+  for (const rule of rules) {
+    const end = rule.value.endsWith("$");
+    const text = end ? rule.value.slice(0, -1) : rule.value;
+    const pattern = text.split("*").map(part => part.replace(/[^a-zA-Z0-9/_% -]/g, char => "\\" + char)).join(".*");
+    if (new RegExp("^" + pattern + (end ? "$" : "")).test(path) &&
+        (!match || text.length > match.length || (text.length === match.length && rule.allow))) {
+      match = {length: text.length, allow: rule.allow};
     }
-    return !match || match.allow;
   }
-  if (!allowed(root.pathname + root.search)) throw new Error("The starting URL is blocked by robots.txt.");
-  const queue = [{url: root.href, from: ""}];
-  const seen = new Set([root.href]);
+  return !match || match.allow;
+}
+
+const crawlLimit = 500;
+const crawlBatchSize = 8;
+const crawlLifetime = 3600000;
+
+function sameSiteTarget(value, base, origin) {
+  try {
+    const url = publicUrl(new URL(value, base).href);
+    if (url.origin === origin && !url.search && url.href.length <= 500) return url;
+  } catch { /* Ignore invalid links. */ }
+  return null;
+}
+
+async function crawlSitemaps(root, declared, agent, rules) {
+  const pending = [...new Set([...declared, "/sitemap.xml"])];
+  const visited = new Set();
   const pages = [];
-  const limit = 8;
-  while (queue.length && pages.length < limit) {
-    const batch = queue.splice(0, Math.min(2, limit - pages.length));
-    const inspected = await Promise.all(batch.map(async item => ({...await pageAudit(item.url, true), from: item.from})));
-    for (const page of inspected) {
-      for (const link of page.links || []) {
-        let target;
-        try { target = publicUrl(new URL(link, page.url).href); } catch { continue; }
-        if (target.origin !== root.origin || seen.has(target.href) || target.search ||
-            /\.(?:pdf|jpe?g|png|gif|webp|svg|zip|xml|css|js|mp4)$/i.test(target.pathname) ||
-            !allowed(target.pathname) || seen.size >= 100) continue;
-        seen.add(target.href);
-        queue.push({url: target.href, from: page.url});
+  const discovered = new Set();
+  while (pending.length && visited.size < 5 && pages.length < crawlLimit + 1) {
+    const url = sameSiteTarget(pending.shift(), root, root.origin);
+    if (!url || visited.has(url.href) || !crawlAllowed(rules, url.pathname)) continue;
+    visited.add(url.href);
+    try {
+      const response = await fetch(url, {redirect:"manual", headers: {"user-agent": agent}, signal: AbortSignal.timeout(4000)});
+      if (!response.ok || !response.body) { await response.body?.cancel(); continue; }
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let xml = "";
+      let bytes = 0;
+      while (bytes < 1048576) {
+        const {done, value} = await reader.read();
+        if (done) break;
+        bytes += value.length;
+        xml += decoder.decode(value, {stream:true});
       }
-      const issues = [];
-      if (page.error) issues.push(page.error);
-      else {
-        if (!page.title) issues.push("Missing title");
-        if (!page.description) issues.push("Missing meta description");
-        if (!page.h1.length) issues.push("Missing H1");
-        if (page.h1.length > 1) issues.push("Multiple distinct H1 headings");
-        if (!page.canonical) issues.push("No canonical declared");
-        else {
-          try {
-            const canonical = publicUrl(new URL(page.canonical, page.url).href);
-            if (canonical.href !== page.url) issues.push("Canonical points to another URL");
-          } catch {
-            issues.push("Canonical URL is invalid");
-          }
+      if (bytes >= 1048576) await reader.cancel();
+      xml += decoder.decode();
+      const index = /<sitemapindex\b/i.test(xml);
+      if (!index && !/<urlset\b/i.test(xml)) continue;
+      for (const match of xml.matchAll(/<loc>\s*([^<]+?)\s*<\/loc>/gi)) {
+        const target = sameSiteTarget(match[1].trim().replace(/&amp;/g, "&"), url, root.origin);
+        if (!target || !crawlAllowed(rules, target.pathname)) continue;
+        if (index) {
+          if (pending.length < 12 && !visited.has(target.href)) pending.push(target.href);
+        } else if (!discovered.has(target.href)) {
+          discovered.add(target.href);
+          pages.push({url: target.href, from: url.href});
+          if (pages.length > crawlLimit) break;
         }
-        if (/\bnoindex\b/i.test(page.robots)) issues.push("Noindex directive");
-        if (page.partial) issues.push("HTML was only partially scanned");
       }
-      pages.push({url: page.url, from: page.from, title: page.title || "", status: page.status || null, description: page.description || "", h1: page.h1 || [], canonical: page.canonical || "", issues});
-    }
+    } catch { /* Link discovery remains available if the sitemap cannot be read. */ }
   }
+  return pages;
+}
+
+function crawlPageResult(page) {
+  const issues = [];
+  if (page.error) issues.push(page.error);
+  else {
+    if (!page.title) issues.push("Missing title");
+    if (!page.description) issues.push("Missing meta description");
+    if (!page.h1.length) issues.push("Missing H1");
+    if (page.h1.length > 1) issues.push("Multiple distinct H1 headings");
+    if (!page.canonical) issues.push("No canonical declared");
+    else {
+      try {
+        const canonical = publicUrl(new URL(page.canonical, page.url).href);
+        if (canonical.href !== page.url) issues.push("Canonical points to another URL");
+      } catch {
+        issues.push("Canonical URL is invalid");
+      }
+    }
+    if (/\bnoindex\b/i.test(page.robots)) issues.push("Noindex directive");
+    if (page.partial) issues.push("HTML was only partially scanned");
+  }
+  return {url: page.url, from: page.from, title: page.title || "", status: page.status || null, description: page.description || "", h1: page.h1?.slice(0, 3) || [], canonical: page.canonical || "", issues};
+}
+
+function crawlReport(pages, moreDiscovered) {
   for (const page of pages) {
     if (page.title && pages.some(other => other !== page && other.title.toLowerCase() === page.title.toLowerCase())) page.issues.push("Duplicate title in sampled pages");
     if (page.description && pages.some(other => other !== page && other.description.toLowerCase() === page.description.toLowerCase())) {
       page.issues.push("Duplicate meta description in sampled pages");
     }
   }
-  return {pages, limit, moreDiscovered: queue.length > 0};
+  return {pages, limit: crawlLimit, moreDiscovered};
+}
+
+function packQueue(queue) {
+  const result = {};
+  for (let offset = 0; offset < queue.length; offset += 50) {
+    result["queue:" + offset] = queue.slice(offset, offset + 50);
+  }
+  return result;
+}
+
+async function crawlJobFetch(storage, request) {
+  if (request.method === "POST") {
+    const {url} = await request.json();
+    await storage.put("job", {url, state: "queued", checked: 0, discovered: 1, batches: 0});
+    await storage.setAlarm(Date.now() + 50);
+    return Response.json({state:"queued", checked:0, discovered:1, limit:crawlLimit}, {status:202});
+  }
+  const job = await storage.get("job");
+  if (!job) return Response.json({error:"This audit expired or does not exist."}, {status:404});
+  if (job.state === "failed") return Response.json({error:job.error}, {status:422});
+  if (job.state === "done") {
+    const rows = await storage.list({prefix:"pages:"});
+    return Response.json({state:"done", ...crawlReport([...rows.values()].flat(), job.moreDiscovered)});
+  }
+  return Response.json({state:job.state, checked:job.checked, discovered:job.discovered, limit:crawlLimit});
+}
+
+async function runCrawlJob(storage, job) {
+  const root = publicUrl(job.url);
+  let queue;
+  let rules;
+  if (job.state === "queued") {
+    const setup = await crawlSetup(job.url);
+    queue = [{url:job.url, from:""}, ...setup.sitemap.filter(item => item.url !== job.url)];
+    rules = setup.rules;
+    // Shard large rulesets so no stored value exceeds the platform limit.
+    const groups = {};
+    for (let offset = 0; offset < rules.length; offset += 50) groups["rules:" + offset] = rules.slice(offset, offset + 50);
+    if (rules.length) await storage.put(groups);
+  } else {
+    queue = [...(await storage.list({prefix:"queue:"})).entries()]
+      .sort(([a],[b]) => Number(a.slice(6)) - Number(b.slice(6))).flatMap(([, batch]) => batch).slice(0, job.queued);
+    rules = [...(await storage.list({prefix:"rules:"})).values()].flat();
+  }
+  const previous = [...(await storage.list({prefix:"pages:"})).values()].flat();
+  const seen = new Set([...previous, ...queue].map(item => item.url));
+  const batch = queue.splice(0, Math.min(crawlBatchSize, crawlLimit - job.checked));
+  const pages = [];
+  for (let i = 0; i < batch.length; i += 2) {
+    const pair = await Promise.all(batch.slice(i, i + 2).map(async item => ({...await pageAudit(item.url, true), from:item.from})));
+    for (const page of pair) {
+      for (const link of page.links || []) {
+        const target = sameSiteTarget(link, page.url, root.origin);
+        if (!target || seen.has(target.href) || seen.size > crawlLimit ||
+            /\.(?:pdf|jpe?g|png|gif|webp|svg|zip|xml|css|js|mp4)$/i.test(target.pathname) ||
+            !crawlAllowed(rules, target.pathname)) continue;
+        seen.add(target.href);
+        queue.push({url:target.href, from:page.url});
+      }
+      pages.push(crawlPageResult(page));
+    }
+  }
+  const checked = job.checked + pages.length;
+  const done = !queue.length || checked >= crawlLimit;
+  const nextJob = {...job, state:done ? "done" : "running", checked, discovered:seen.size,
+    batches:job.batches + 1, queued:queue.length, moreDiscovered:done && queue.length > 0};
+  await storage.transaction(async tx => {
+    await tx.put({"job":nextJob, ["pages:" + String(job.batches).padStart(3,"0")]:pages, ...packQueue(queue)});
+    await tx.setAlarm(Date.now() + (done ? crawlLifetime : 1000));
+  });
 }
 
 function searchQuery(input) {
@@ -814,7 +931,21 @@ const visitorCalendar = new Intl.DateTimeFormat("en-CA", {timeZone: "Africa/Cair
 export class SearchQuota {
   constructor(state) { this.state = state; }
 
+  async alarm() {
+    const storage = this.state.storage;
+    const job = await storage.get("job");
+    if (!job) return;
+    if (job.state === "done" || job.state === "failed") return storage.deleteAll();
+    try { await runCrawlJob(storage, job); }
+    catch (error) {
+      const message = /^The (?:site’s robots\.txt|starting URL)/.test(error.message) ? error.message : "Could not finish the crawl. Check the site URL and try again.";
+      await storage.put("job", {...job, state:"failed", error:message});
+      await storage.setAlarm(Date.now() + crawlLifetime);
+    }
+  }
+
   async fetch(request) {
+    if (new URL(request.url).pathname === "/crawl-job") return crawlJobFetch(this.state.storage, request);
     const {checks, visitor, writingParts, faq, reservationDay} = await request.json();
     const month = new Date().toISOString().slice(0, 7);
     const day = new Date().toISOString().slice(0, 10);
@@ -857,12 +988,21 @@ export default {
     if (origins.has(origin)) headers["access-control-allow-origin"] = origin;
     const json = (body, status = 200) => Response.json(body, {status, headers});
     const path = new URL(request.url).pathname;
-    if (!["/analyze", "/draft", "/ai-mode", "/site-audit"].includes(path)) return json({error: "Not found."}, 404);
+    if (!["/analyze", "/draft", "/ai-mode", "/site-audit", "/site-audit-status"].includes(path)) return json({error: "Not found."}, 404);
     if (!origins.has(origin)) return json({error: "Open the analyzer on OS SEO."}, 403);
     if (request.method === "OPTIONS") return new Response(null, {status: 204, headers: {
       ...headers, "access-control-allow-methods": "POST", "access-control-allow-headers": "content-type"
     }});
-    if (request.method !== "POST") return json({error: "Method not allowed."}, 405);
+    if (path === "/site-audit-status" && request.method === "GET") {
+      const id = new URL(request.url).searchParams.get("id") || "";
+      if (!/^[a-f0-9]{64}$/.test(id) || !env.QUOTA) return json({error:"Invalid audit ID."}, 400);
+      let job;
+      try { job = env.QUOTA.get(env.QUOTA.idFromString(id)); }
+      catch { return json({error:"Invalid audit ID."}, 400); }
+      const response = await job.fetch("https://quota.internal/crawl-job");
+      return json(await response.json(), response.status);
+    }
+    if (request.method !== "POST" || path === "/site-audit-status") return json({error: "Method not allowed."}, 405);
     if (path !== "/site-audit" && (!env.SERPAPI_KEY || !env.QUOTA)) return json({error: "Live analysis is not connected yet."}, 503);
 
     let input;
@@ -905,11 +1045,12 @@ export default {
     }
 
     if (path === "/site-audit") {
-      try { return json(await crawlSite(input.url)); }
-      catch (error) {
-        const message = /^The (?:site’s robots\.txt|starting URL)/.test(error.message) ? error.message : "Could not start the crawl. Check the site URL and try again.";
-        return json({error: message}, 422);
-      }
+      if (!env.QUOTA) return json({error:"The audit service is unavailable."}, 503);
+      const id = env.QUOTA.newUniqueId();
+      const response = await env.QUOTA.get(id).fetch("https://quota.internal/crawl-job", {
+        method:"POST", body:JSON.stringify(input)
+      });
+      return json({id:id.toString(), ...await response.json()}, response.status);
     }
 
     let stage = "quota";
