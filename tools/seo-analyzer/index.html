@@ -1,31 +1,154 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="robots" content="noindex,follow">
-  <meta name="analyzer-endpoint" content="https://os-seo-analyzer.os5733203.workers.dev/analyze">
-  <title>SEO &amp; Competitor Analyzer | OS SEO</title>
-  <link rel="icon" href="/images/os-seo-logo-mark.png">
-  <link rel="stylesheet" href="./style.css?v=draft-after-analysis">
-  <script defer src="./app.js?v=draft-after-analysis"></script>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,follow">
+<meta name="analyzer-endpoint" content="https://os-seo-analyzer.os5733203.workers.dev/analyze">
+<link rel="icon" href="/images/os-seo-logo-mark.png">
+<title>SEO & Competitor Analyzer | OS SEO</title>
+<style>
+:root{--navy:#0f2039;--navy2:#172b4a;--gold:#e3a94f;--gold-d:#a8721a;--bg:#eef1f6;--card:#fff;--ink:#0f2039;--mute:#5a6779;--line:#e0e5ed;--soft:#fbf3e3;--ok:#1f7a4d;--c1:#0f2039;--c2:#e3a94f;--c3:#6f8fbf;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#08111f;--card:#12213a;--ink:#eef2f8;--mute:#9db0c8;--line:#24385a;--soft:#2a2515;--gold-d:#e3a94f;--ok:#5ad39a;--c1:#eef2f8}}
+:root[data-theme="dark"]{--bg:#08111f;--card:#12213a;--ink:#eef2f8;--mute:#9db0c8;--line:#24385a;--soft:#2a2515;--gold-d:#e3a94f;--ok:#5ad39a;--c1:#eef2f8}
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15.5px/1.5 Inter,"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+a{color:inherit}
+header{background:var(--navy);color:#fff;height:58px;display:flex;align-items:center;justify-content:space-between;padding:0 24px}
+.logo{display:flex;align-items:center;gap:9px;font-weight:800;text-decoration:none}
+.logo svg{width:22px;height:22px}
+header a.back{font-size:14px;color:#cdd8e8;text-decoration:none;border-bottom:1px solid #4a6286}
+.app{display:grid;grid-template-columns:320px 1fr;gap:20px;max-width:1320px;margin:0 auto;padding:20px;align-items:start}
+aside{background:var(--navy);color:#fff;border-radius:16px;padding:22px;position:sticky;top:20px}
+aside h1{margin:0 0 4px;font-size:22px;line-height:1.2;letter-spacing:-.01em}
+aside p{margin:0 0 18px;color:#aebcd2;font-size:14px}
+label{display:block;font-size:13px;font-weight:700;margin:12px 0 5px}
+label small{font-weight:400;color:#9db0c8}
+input,select{width:100%;height:44px;border:1px solid #2c4468;border-radius:10px;background:var(--navy2);color:#fff;font:inherit;padding:0 12px}
+input::placeholder{color:#7f93b0}
+input:focus,select:focus,button:focus-visible,a:focus-visible{outline:3px solid var(--gold);outline-offset:2px}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.btn{width:100%;height:48px;margin-top:20px;border:0;border-radius:10px;background:var(--gold);color:#0f2039;font:inherit;font-weight:800;cursor:pointer}
+.btn:hover{filter:brightness(1.07)}.btn:disabled{opacity:.6;cursor:wait}
+.ex{margin-top:12px;font-size:13.5px;color:#aebcd2}
+.ex button{background:none;border:0;color:var(--gold);font:inherit;text-decoration:underline;cursor:pointer;padding:0}
+#status{margin:14px 0 0;font-size:13.5px;color:#aebcd2;min-height:20px}
+.bar{height:5px;background:#2c4468;border-radius:5px;overflow:hidden;margin-top:10px;display:none}
+.bar i{display:block;height:100%;width:0;background:var(--gold);transition:width .5s}
+main{min-width:0}
+.empty{background:var(--card);border:2px dashed var(--line);border-radius:16px;padding:60px 24px;text-align:center;color:var(--mute)}
+.empty h2{margin:0 0 6px;color:var(--ink);font-size:20px}
+#res{display:none}
+.top{display:flex;justify-content:space-between;align-items:flex-end;gap:14px;flex-wrap:wrap;margin-bottom:14px}
+.top h2{margin:0;font-size:26px;letter-spacing:-.01em}
+.top p{margin:2px 0 0;color:var(--mute);font-size:14px}
+.chip{background:var(--soft);color:var(--gold-d);border:1px solid var(--gold);border-radius:999px;padding:1px 10px;font-size:13px;font-weight:700}
+.ghost{height:36px;padding:0 14px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:9px;font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+.ghost:hover{border-color:var(--gold)}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:14px}
+.kpi{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--gold);border-radius:12px;padding:12px 16px}
+.kpi b{display:block;font-size:26px;line-height:1.15}.kpi span{color:var(--mute);font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:20px;margin-bottom:14px;min-width:0}
+.card h3{margin:0 0 2px;font-size:18px}
+.card .sub{margin:0 0 14px;color:var(--mute);font-size:13.5px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.two .card{margin-bottom:0}
+.two{margin-bottom:14px}
+.legend{display:flex;gap:16px;font-size:13px;color:var(--mute);margin-bottom:8px;flex-wrap:wrap}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:5px;vertical-align:-1px}
+.scroll{overflow-x:auto}
+.rk{min-width:620px}
+.rk .h,.rk .r{display:grid;grid-template-columns:minmax(200px,1.2fr) 2fr;gap:16px;align-items:center}
+.rk .h{font-size:12.5px;color:var(--mute);padding:0 0 6px;border-bottom:1px solid var(--line)}
+.rk .r{padding:10px 0;border-bottom:1px solid var(--line)}.rk .r:last-child{border:0}
+.rk a{font-weight:600;font-size:14.5px;text-decoration-color:var(--gold)}
+.rk small{display:block;color:var(--mute);font-size:12.5px}
+.scale,.track{display:grid;grid-template-columns:repeat(10,1fr);text-align:center}
+.scale span{font-size:12px}
+.track{height:34px;background:linear-gradient(var(--line),var(--line)) center/100% 2px no-repeat;position:relative}
+.track b{grid-row:1;align-self:center;justify-self:center;width:16px;height:16px;border-radius:50%;border:2px solid var(--card)}
+.track b.o1{background:var(--c1)}.track b.o2{background:var(--c2)}.track b.o3{background:var(--c3)}
+.fl{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.fl button{height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;font-size:13.5px;cursor:pointer}
+.fl button.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+.q{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid var(--line);font-size:14.5px}
+.q:last-child{border:0}
+.q em{font-style:normal;font-size:12px;color:var(--mute);margin-left:6px}
+.q button{flex:none;border:1px solid var(--line);background:none;color:var(--mute);border-radius:8px;height:28px;padding:0 10px;font:inherit;font-size:12.5px;cursor:pointer}
+.q button:hover{border-color:var(--gold);color:var(--ink)}
+.ts{width:100%;height:38px;background:var(--card);color:var(--ink);border:1px solid var(--line);margin-bottom:10px}
+.terms{display:flex;flex-wrap:wrap;gap:7px}
+.term{border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:9px;padding:5px 11px;font:inherit;font-size:14px;cursor:pointer}
+.term b{margin-left:6px;color:var(--gold-d)}
+.term:hover,.term.on{border-color:var(--gold);background:var(--soft)}
+#tdet{display:none;margin-top:12px;padding:10px 12px;background:var(--bg);border-radius:9px;font-size:13.5px}
+.prog{display:flex;align-items:center;gap:12px;font-size:13.5px;color:var(--mute);margin-bottom:12px}
+.prog .pb{flex:1;height:6px;background:var(--line);border-radius:6px;overflow:hidden}
+.prog .pb i{display:block;height:100%;width:0;background:var(--gold);transition:width .3s}
+.plan{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.plan li{display:flex;gap:10px;padding:12px;border:1px solid var(--line);border-radius:12px}
+.plan input{width:20px;height:20px;margin-top:2px;accent-color:var(--gold);flex:none}
+.plan label{margin:0;font-weight:400;font-size:14.5px}
+.plan small{display:block;color:var(--mute);font-weight:400;font-size:13px}
+.plan li.ok{opacity:.55}.plan li.ok strong{text-decoration:line-through}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%) translateY(30px);background:var(--navy);color:#fff;padding:10px 18px;border-radius:10px;opacity:0;transition:.25s;pointer-events:none;z-index:9}
+.toast.on{opacity:1;transform:translateX(-50%)}
+@media (max-width:980px){.app{grid-template-columns:1fr}aside{position:static}.two,.plan{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(2,1fr)}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+<link rel="stylesheet" href="./local-research.css?v=1">
 </head>
 <body>
-  <header><div class="shell"><a class="brand" href="/" aria-label="OS SEO home"><img src="/images/os-seo-logo-mark.png" width="34" height="34" alt=""> OS SEO</a><a href="/">Back to OS SEO</a></div></header>
-  <main class="shell">
-    <h1>SEO &amp; Competitor Analyzer</h1>
-    <p class="intro">Find the pages competing for your keyword and compare what they cover.</p>
-    <form id="analyzer">
-      <label>Target keyword<input name="keyword" placeholder="roof repairs" minlength="2" maxlength="120" required></label>
-      <label>Your page <span>(optional)</span><input type="url" name="site" placeholder="https://example.com/roof-repairs/" maxlength="2048"></label>
-      <label>Market<select name="market"><option value="au">Australia</option><option value="ca">Canada</option><option value="gb">United Kingdom</option><option value="us">United States</option></select></label>
-      <label>City <span>(optional)</span><input name="city" placeholder="Sydney" maxlength="60"></label>
-      <label>Device<select name="device"><option value="mobile">Mobile</option><option value="desktop">Desktop</option></select></label>
-      <label>Search checks<select name="checks"><option value="1">One search</option><option value="3">Three searches</option></select></label>
-      <button type="submit">Analyze</button>
-    </form>
-    <p id="status" role="status" aria-live="polite"></p>
-    <div id="report" hidden></div>
-  </main>
+<header>
+<a class="logo" href="/"><svg viewBox="0 0 24 24" fill="none" stroke="#e3a94f" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19L19 5M9 5h10v10"/></svg>OS SEO</a>
+<a class="back" href="/">Back to OS SEO</a>
+</header>
+
+<div class="app">
+<aside>
+<h1>SEO & Competitor Analyzer</h1>
+<p>Find the pages competing for your keyword and compare what they cover.</p>
+<label for="kw" style="margin-top:0">Target keyword</label><input id="kw" placeholder="e.g. roof repairs" maxlength="120">
+<label for="pg">Your page <small>(optional)</small></label><input id="pg" type="url" maxlength="2048" placeholder="https://example.com/roof-repairs/">
+<div class="row"><div><label for="mk">Market</label><select id="mk"><option>Australia</option><option>Ireland</option><option>United Kingdom</option><option>United States</option><option>Egypt</option><option>Canada</option></select></div>
+<div><label for="ct">City <small>(optional)</small></label><input id="ct" list="city-options" placeholder="e.g. Sydney" maxlength="60"></div></div>
+<div class="row"><div><label for="dv">Device</label><select id="dv"><option>Mobile</option><option>Desktop</option></select></div>
+<div><label for="ck">Checks</label><select id="ck"><option value="1">1 search</option><option value="3" selected>3 searches</option></select></div></div>
+<details id="local-options">
+<summary>Region, suburb and keyword gaps</summary>
+<div class="row"><div><label for="region">State or region</label><input id="region" maxlength="60" placeholder="New South Wales"></div>
+<div><label for="suburb">Suburb or district</label><input id="suburb" maxlength="60" list="suburb-options" placeholder="Parramatta"></div></div>
+<datalist id="city-options"></datalist><datalist id="suburb-options"></datalist>
+<label class="gap-option"><input type="checkbox" id="check-gaps"> Check rankings for up to 2 related keywords</label>
+</details>
+<button class="btn" id="go">Analyze</button>
+<div class="bar" id="bar"><i id="pb"></i></div>
+<p id="status" role="status" aria-live="polite"></p>
+<div class="ex">Try: <button data-k="Roof Repairs|Dublin|Ireland">Roof repairs in Dublin</button></div>
+</aside>
+
+<main>
+<div class="empty" id="empty"><h2>Your analysis will appear here</h2><p>Enter a keyword on the left and select Analyze. Results take a few seconds.</p></div>
+<div id="res">
+<div class="top"><div><h2 id="rk"></h2><p id="rm"></p></div><div style="display:flex;gap:8px"><button class="ghost" id="cp">Copy report</button><button class="ghost" onclick="print()">Save as PDF</button></div></div>
+<div class="kpis" id="kpis"></div>
+
+<div class="card"><h3>Who ranks, and where</h3><p class="sub">Each dot is a position in the first 10 organic results. A page with no dot did not appear in that check.</p>
+<div class="legend"><span><i style="background:var(--c1)"></i>Check 1</span><span><i style="background:var(--c2)"></i>Check 2</span><span><i style="background:var(--c3)"></i>Check 3</span></div>
+<div class="scroll"><div class="rk"><div class="h"><span>Page</span><div class="scale" id="sc"></div></div><div id="rows"></div></div></div></div>
+
+<div class="two">
+<div class="card"><h3>People also ask</h3><p class="sub">Answer these on your page, each under its own heading.</p><div class="fl" id="qf"></div><div id="ql"></div></div>
+<div class="card"><h3>Topics and supporting terms</h3><p class="sub">Found in competitor headings. The number is how many pages use it.</p><input class="ts" id="ts" placeholder="Filter terms" aria-label="Filter terms"><div class="terms" id="tl"></div><div id="tdet"></div></div>
+</div>
+
+<div class="card"><h3>Action plan</h3><p class="sub">Tick each item as you add it to your page.</p><div class="prog"><span id="pt"></span><div class="pb"><i id="pp"></i></div></div><ul class="plan" id="pl"></ul></div>
+<div id="research-extras"></div><div id="writer"></div>
+</div>
+</main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script defer src="./app.js?v=local-research"></script>
 </body>
 </html>
